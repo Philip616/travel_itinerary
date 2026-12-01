@@ -73,7 +73,8 @@
 - **只在「全部地點」篩選下可拖動**：套用類別篩選時清單不完整，拖動結果無法對應真正順序，所以篩選時隱藏把手。
 - **排序寫入**：拖動結束後重算該天所有地點的 `sort_order = 0..n-1`，只更新有變動的那幾筆（`Promise.all` 並行 update）。
 - **排序讀取加次要排序**：`fetchFullTrip` 改為 `.order('sort_order').order('created_at')`，讓舊資料（全為 0）至少依建立時間穩定排序。
-- **無測試框架**：只有 `npm run build`（tsc + vite）與 `npm run lint`。驗證以型別檢查、lint、手動操作為主。
+- **測試框架：Vitest**（2026-12-01 加入）。`npm test` 執行，測試檔與原始碼放在一起（`src/lib/foo.ts` → `src/lib/foo.test.ts`）。
+  純邏輯（解析、排序計算、日期連動）抽成 `src/lib/` 的函式並寫測試；UI 互動以 build、lint 與手動驗證為主。
 
 ## Dependency Graph
 
@@ -105,7 +106,7 @@ categories.ts (CATEGORY_META)
 - [ ] `CATEGORY_META` 漏任何 `CategoryType` 時 `tsc` 會報錯
 
 **Verification:**
-- [ ] `npm run build`、`npm run lint` 通過
+- [ ] `npm test`、`npm run build`、`npm run lint` 通過
 - [ ] 手動：新增 OTHER 地點 → 標籤正確；重新整理後仍正確；編輯成美食 → 標籤變「美食餐廳」
 
 **Dependencies:** None
@@ -147,7 +148,7 @@ categories.ts (CATEGORY_META)
 - [ ] 375px 手機寬度下面板完整可點，不溢出畫面
 
 **Verification:**
-- [ ] `npm run build`、`npm run lint` 通過
+- [ ] `npm test`、`npm run build`、`npm run lint` 通過
 - [ ] 手動：新增、編輯、清除、舊值保留四種情境
 - [ ] 手動：桌機與手機寬度各測一次
 
@@ -160,7 +161,7 @@ categories.ts (CATEGORY_META)
 **Estimated scope:** M
 
 ### Checkpoint: Phase 1
-- [ ] build + lint 通過
+- [ ] test + build + lint 通過
 - [ ] OTHER 新增／編輯／篩選／重新整理手動驗證通過
 - [ ] 時段選擇器新增／編輯／舊值保留手動驗證通過
 - [ ] 可獨立 commit
@@ -197,7 +198,7 @@ categories.ts (CATEGORY_META)
 - [ ] 旅程只有一天時不顯示此按鈕
 
 **Verification:**
-- [ ] `npm run build`、`npm run lint` 通過
+- [ ] `npm test`、`npm run build`、`npm run lint` 通過
 - [ ] 手動：兩個瀏覽器同房間操作確認同步；重新整理後位置與順序正確
 - [ ] 手動：375px 寬度下選單不溢出、可點擊
 
@@ -211,7 +212,7 @@ categories.ts (CATEGORY_META)
 **Estimated scope:** M
 
 ### Checkpoint: Phase 2
-- [ ] build + lint 通過
+- [ ] test + build + lint 通過
 - [ ] 搬移流程與 realtime 同步手動驗證通過
 - [ ] 可獨立 commit
 
@@ -228,7 +229,7 @@ categories.ts (CATEGORY_META)
 - [ ] 套用類別篩選時無法拖動
 
 **Verification:**
-- [ ] `npm run build`、`npm run lint` 通過
+- [ ] `npm test`、`npm run build`、`npm run lint` 通過
 - [ ] 手動：桌機 Chrome、手機（或 DevTools 觸控模擬）各測一次
 - [ ] 手動：兩個瀏覽器同房間，A 拖動後 B 順序更新
 - [ ] 手動：拖動中、放開後卡片沒有閃爍跳回原位
@@ -257,7 +258,7 @@ categories.ts (CATEGORY_META)
 - [ ] 編輯既有航班／住宿時，開啟表單不會改動回填的值
 
 **Verification:**
-- [ ] `npm run build`、`npm run lint` 通過
+- [ ] `npm test`、`npm run build`、`npm run lint` 通過
 - [ ] 手動：三處表單在桌機 Chrome 與手機（iOS Safari 或 DevTools 模擬）各測上述情境
 
 **Dependencies:** None
@@ -271,7 +272,7 @@ categories.ts (CATEGORY_META)
 **Estimated scope:** S
 
 ### Checkpoint: Complete
-- [ ] build + lint 通過
+- [ ] test + build + lint 通過
 - [ ] 所有 acceptance criteria 手動驗證通過
 - [ ] 桌機 + 手機、兩個瀏覽器 realtime 同步驗證通過
 - [ ] 人工 review 後再合併
