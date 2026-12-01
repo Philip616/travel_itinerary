@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { CategoryType, SpotItem } from '@/types/travel';
-import { X, Plus, MapPin, DollarSign, Clock, Pencil } from 'lucide-react';
+import { X, Plus, MapPin, DollarSign, Pencil } from 'lucide-react';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
+import { TimeRangePicker } from '@/components/TimeRangePicker';
 
 interface AddSpotModalProps {
   isOpen: boolean;
@@ -155,38 +156,28 @@ export function AddSpotModal({
             </div>
           </div>
 
-          {/* 時段與預估費用 */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                預計時段 <span className="text-slate-400 font-normal">(選填)</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="如 14:00 - 16:30"
-                  value={timeSlot}
-                  onChange={(e) => setTimeSlot(e.target.value)}
-                  className="w-full p-3 bg-slate-50 border border-slate-200/90 rounded-2xl text-slate-900 font-medium pl-8"
-                />
-                <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3.5" />
-              </div>
-            </div>
+          {/* 預計時段 */}
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              預計時段 <span className="text-slate-400 font-normal">(選填)</span>
+            </label>
+            <TimeRangePicker value={timeSlot} onChange={setTimeSlot} />
+          </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                預估花費 <span className="text-slate-400 font-normal">(選填)</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="如 2,500 日圓"
-                  value={costEstimate}
-                  onChange={(e) => setCostEstimate(e.target.value)}
-                  className="w-full p-3 bg-slate-50 border border-slate-200/90 rounded-2xl text-slate-900 font-medium pl-8"
-                />
-                <DollarSign className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3.5" />
-              </div>
+          {/* 預估花費 */}
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              預估花費 <span className="text-slate-400 font-normal">(選填)</span>
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="如 2,500 日圓"
+                value={costEstimate}
+                onChange={(e) => setCostEstimate(e.target.value)}
+                className="w-full p-3 bg-slate-50 border border-slate-200/90 rounded-2xl text-slate-900 font-medium pl-8"
+              />
+              <DollarSign className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3.5" />
             </div>
           </div>
 
