@@ -3,21 +3,17 @@
 import React, { useState } from 'react';
 import { SpotItem } from '@/types/travel';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
+import { getCategoryMeta } from '@/lib/categories';
 import { 
   MapPin, 
   ThumbsUp, 
   MessageSquare, 
   Clock, 
   Trash2, 
-  Utensils, 
-  Camera, 
-  ShoppingBag, 
-  Bus, 
   Send,
   ExternalLink,
   DollarSign,
   Compass,
-  Sparkles,
   Pencil
 } from 'lucide-react';
 
@@ -56,40 +52,6 @@ export function SpotCard({
   const votesCount = spot.votes?.filter((v) => v.vote_type === 'UP').length || 0;
   const hasVoted = spot.votes?.some((v) => v.member_name === currentMember && v.vote_type === 'UP');
   const commentsCount = spot.comments?.length || 0;
-
-  const getCategoryMeta = (cat: string) => {
-    switch (cat) {
-      case 'FOOD':
-        return { 
-          label: '美食饕客', 
-          badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 ring-amber-500/10', 
-          dotClass: 'bg-amber-500',
-          icon: Utensils 
-        };
-      case 'SHOPPING':
-        return { 
-          label: '精選購物', 
-          badgeClass: 'bg-pink-50 text-pink-700 border-pink-200/80 ring-pink-500/10', 
-          dotClass: 'bg-pink-500',
-          icon: ShoppingBag 
-        };
-      case 'TRANSPORT':
-        return { 
-          label: '交通轉運', 
-          badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 ring-indigo-500/10', 
-          dotClass: 'bg-indigo-500',
-          icon: Bus 
-        };
-      case 'ATTRACTION':
-      default:
-        return { 
-          label: '熱門景點', 
-          badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 ring-emerald-500/10', 
-          dotClass: 'bg-emerald-500',
-          icon: Camera 
-        };
-    }
-  };
 
   const meta = getCategoryMeta(spot.category);
   const CategoryIcon = meta.icon;

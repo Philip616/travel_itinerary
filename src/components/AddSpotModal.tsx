@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { CategoryType, SpotItem } from '@/types/travel';
-import { X, Plus, MapPin, Camera, Utensils, ShoppingBag, Bus, Sparkles, DollarSign, Clock, Pencil } from 'lucide-react';
+import { X, Plus, MapPin, DollarSign, Clock, Pencil } from 'lucide-react';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
+import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
 
 interface AddSpotModalProps {
   isOpen: boolean;
@@ -83,13 +84,6 @@ export function AddSpotModal({
     onClose();
   };
 
-  const categories: { key: CategoryType; label: string; icon: any; color: string }[] = [
-    { key: 'ATTRACTION', label: '熱門景點', icon: Camera, color: 'hover:bg-emerald-50 hover:text-emerald-700' },
-    { key: 'FOOD', label: '美食餐廳', icon: Utensils, color: 'hover:bg-amber-50 hover:text-amber-700' },
-    { key: 'SHOPPING', label: '購物採買', icon: ShoppingBag, color: 'hover:bg-pink-50 hover:text-pink-700' },
-    { key: 'TRANSPORT', label: '交通移動', icon: Bus, color: 'hover:bg-indigo-50 hover:text-indigo-700' },
-    { key: 'OTHER', label: '其他備註', icon: Sparkles, color: 'hover:bg-slate-50 hover:text-slate-700' },
-  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-4 animate-in fade-in duration-200">
@@ -138,18 +132,19 @@ export function AddSpotModal({
           <div>
             <label className="block font-bold text-slate-700 mb-1.5">地點類別</label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {categories.map((cat) => {
+              {CATEGORY_ORDER.map((key) => {
+                const cat = CATEGORY_META[key];
                 const Icon = cat.icon;
-                const isSelected = category === cat.key;
+                const isSelected = category === key;
                 return (
                   <button
-                    key={cat.key}
+                    key={key}
                     type="button"
-                    onClick={() => setCategory(cat.key)}
+                    onClick={() => setCategory(key)}
                     className={`flex items-center gap-1.5 px-3 py-2.5 rounded-xl font-bold border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                        : `bg-slate-50 text-slate-700 border-slate-200/80 ${cat.color}`
+                        : `bg-slate-50 text-slate-700 border-slate-200/80 ${cat.chipHoverClass}`
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
