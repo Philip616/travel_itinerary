@@ -678,10 +678,11 @@ function TripDetailInner({ slug }: { slug: string }) {
         await supabase.from('spot_items').update({
           title: spotData.title,
           category: spotData.category,
-          time_slot: spotData.time_slot,
-          address: spotData.address,
+          // 選填欄位清空時要明確寫 null；undefined 會在序列化時被丟掉，雲端舊值就清不掉
+          time_slot: spotData.time_slot ?? null,
+          address: spotData.address ?? null,
           google_map_url: spotData.google_map_url,
-          cost_estimate: spotData.cost_estimate,
+          cost_estimate: spotData.cost_estimate ?? null,
         }).eq('id', spotId);
       } catch (err) {
         console.warn('雲端更新景點失敗:', err);
