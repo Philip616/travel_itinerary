@@ -1137,19 +1137,19 @@ function TripDetailInner({ slug }: { slug: string }) {
           <div className="absolute left-1/3 -bottom-24 w-72 h-72 bg-sky-400/15 rounded-full blur-2xl" />
         </div>
 
-        {/* 頂部最右上角使用者登入 / 選單（與首頁完全統一，避免與旅程操作按鈕混淆或被遮蔽） */}
-        <div className="absolute top-4 sm:top-6 right-4 sm:right-6 z-50">
-          <UserNav
-            variant="dark"
-            onViewMyTrips={() => navigate('/')}
-          />
-        </div>
-
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-7 relative z-10">
+          {/* 頂部最右上角使用者登入 / 選單（嚴格對齊 max-w-7xl 版心右上邊界，避免超寬螢幕飄移至視窗最邊緣） */}
+          <div className="absolute top-5 sm:top-6 right-4 sm:right-6 lg:right-8 z-50">
+            <UserNav
+              variant="dark"
+              onViewMyTrips={() => navigate('/')}
+            />
+          </div>
+
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
             <div className="space-y-3">
-              {/* 頂部微標籤組 (在手機版預留右側空間避免與 UserNav 重疊) */}
-              <div className="flex items-center gap-2 flex-wrap pr-32 sm:pr-0">
+              {/* 頂部微標籤組 (在手機版與桌面版均預留右側空間避免與 UserNav 重疊) */}
+              <div className="flex items-center gap-2 flex-wrap pr-36 sm:pr-40">
                 <button
                   onClick={() => navigate('/')}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-white/90 hover:text-white bg-white/15 hover:bg-white/25 backdrop-blur-md px-3 py-1.5 rounded-xl transition-all cursor-pointer shadow-2xs"
