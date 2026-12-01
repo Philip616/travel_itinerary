@@ -9,7 +9,7 @@
 ## Phase 1：類別標籤修正與統一
 
 - [x] Task 1：新增 `src/lib/categories.ts`（`CATEGORY_META`），`SpotCard` / `AddSpotModal` 改用；修正 OTHER；名稱統一為 熱門景點／美食餐廳／購物採買／交通移動／其他備註 — S
-- [ ] Task 2：篩選列加入「其他備註」並改用共用名稱 — XS
+- [x] Task 2：篩選列加入「其他備註」並改用共用名稱 — XS
 - [ ] Task 3：新增 `TimeRangePicker`（點選小時／分鐘格子選開始與結束），取代 AddSpotModal 的時段文字框；存成 `HH:mm - HH:mm`，舊的文字時段保留不覆寫 — M
 - [ ] Checkpoint：build + lint；OTHER 新增／編輯／篩選、時段選擇器新增／編輯／舊值保留手動驗證
 

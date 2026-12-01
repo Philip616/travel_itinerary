@@ -30,6 +30,7 @@ import {
   getDeviceId 
 } from '@/lib/storage';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
+import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
 import { BottomNav, TabType } from '@/components/BottomNav';
 import { DaySelector } from '@/components/DaySelector';
 import { SpotCard } from '@/components/SpotCard';
@@ -1423,10 +1424,7 @@ function TripDetailInner({ slug }: { slug: string }) {
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
                     {[
                       { key: 'ALL', label: '全部地點' },
-                      { key: 'ATTRACTION', label: '熱門景點' },
-                      { key: 'FOOD', label: '美食餐廳' },
-                      { key: 'SHOPPING', label: '購物採買' },
-                      { key: 'TRANSPORT', label: '交通移動' },
+                      ...CATEGORY_ORDER.map((key) => ({ key, label: CATEGORY_META[key].label })),
                     ].map((f) => (
                       <button
                         key={f.key}
