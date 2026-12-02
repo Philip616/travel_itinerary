@@ -5,6 +5,7 @@ import { SpotItem } from '@/types/travel';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { getCategoryMeta } from '@/lib/categories';
 import { MoveToDayMenu, type MoveTargetDay } from '@/components/MoveToDayMenu';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { 
   MapPin, 
   ThumbsUp, 
@@ -56,6 +57,7 @@ export function SpotCard({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState('');
   const [showMoveMenu, setShowMoveMenu] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const moveButtonRef = useRef<HTMLButtonElement>(null);
   const canMove = !!onMoveSpot && !!moveTargets && moveTargets.length > 0;
 
@@ -155,8 +157,7 @@ export function SpotCard({
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                if (!window.confirm(`確定要刪除「${spot.title}」嗎？\n這個地點的投票與留言也會一併刪除，且無法復原。`)) return;
-                onDeleteSpot(spot.id);
+                setShowDeleteConfirm(true);
               }}
               className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="刪除景點"
@@ -355,6 +356,19 @@ export function SpotCard({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        tone="danger"
+        title={`刪除「${spot.title}」？`}
+        message="這個地點的投票與留言也會一併刪除，且無法復原。"
+        confirmLabel="刪除"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          onDeleteSpot(spot.id);
+        }}
+      />
 
       {showMoveMenu && canMove && (
         <MoveToDayMenu
