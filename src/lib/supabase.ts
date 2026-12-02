@@ -386,7 +386,9 @@ export async function fetchFullTrip(slug: string): Promise<FullTripData | null> 
         .from('spot_items')
         .select('*, votes:spot_votes(*), comments:spot_comments(*)')
         .in('day_id', dayIds)
-        .order('sort_order');
+        .order('sort_order')
+        // 舊資料的 sort_order 多半全為 0，用建立時間當次要排序讓順序穩定
+        .order('created_at');
       spotsWithExtras = (spots || []) as SpotItem[];
     }
 

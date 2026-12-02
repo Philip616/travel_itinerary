@@ -31,6 +31,7 @@ import {
 } from '@/lib/storage';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
+import { nextSortOrder } from '@/lib/spotOrder';
 import { BottomNav, TabType } from '@/components/BottomNav';
 import { DaySelector } from '@/components/DaySelector';
 import { SpotCard } from '@/components/SpotCard';
@@ -620,7 +621,7 @@ function TripDetailInner({ slug }: { slug: string }) {
       address: spotData.address,
       google_map_url: spotData.google_map_url,
       cost_estimate: spotData.cost_estimate,
-      sort_order: currentDaySpots.length,
+      sort_order: nextSortOrder(currentDaySpots),
       created_by: currentMember || '旅伴',
       created_at: new Date().toISOString(),
       votes: [],
@@ -648,6 +649,7 @@ function TripDetailInner({ slug }: { slug: string }) {
           address: newSpot.address,
           google_map_url: newSpot.google_map_url,
           cost_estimate: newSpot.cost_estimate,
+          sort_order: newSpot.sort_order,
           created_by: newSpot.created_by,
         }]);
       } catch (err) {
