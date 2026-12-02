@@ -1,24 +1,26 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { SpotItem } from '@/types/travel';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
+import { getCategoryMeta } from '@/lib/categories';
+import { MoveToDayMenu, type MoveTargetDay } from '@/components/MoveToDayMenu';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { 
   MapPin, 
   ThumbsUp, 
   MessageSquare, 
   Clock, 
   Trash2, 
-  Utensils, 
-  Camera, 
-  ShoppingBag, 
-  Bus, 
   Send,
   ExternalLink,
   DollarSign,
   Compass,
-  Sparkles,
-  Pencil
+  Pencil,
+  CalendarArrowUp,
+  GripVertical
 } from 'lucide-react';
 
 interface SpotCardProps {
@@ -33,6 +35,11 @@ interface SpotCardProps {
   onDeleteComment?: (spotId: string, commentId: string) => void;
   onEditSpot: (spot: SpotItem) => void;
   onDeleteSpot: (spotId: string) => void;
+  /** 可搬過去的其他天；為空時不顯示「移到其他天」 */
+  moveTargets?: MoveTargetDay[];
+  onMoveSpot?: (spotId: string, targetDayId: string) => void;
+  /** 是否顯示拖動把手（需包在 DndContext + SortableContext 內） */
+  sortable?: boolean;
 }
 
 export function SpotCard({
@@ -47,49 +54,32 @@ export function SpotCard({
   onDeleteComment,
   onEditSpot,
   onDeleteSpot,
+  moveTargets,
+  onMoveSpot,
+  sortable = false,
 }: SpotCardProps) {
   const [showComments, setShowComments] = useState(false);
   const [newComment, setNewComment] = useState('');
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState('');
+  const [showMoveMenu, setShowMoveMenu] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const moveButtonRef = useRef<HTMLButtonElement>(null);
+  const canMove = !!onMoveSpot && !!moveTargets && moveTargets.length > 0;
+
+  const {
+    attributes: dragAttributes,
+    listeners: dragListeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: spot.id, disabled: !sortable });
 
   const votesCount = spot.votes?.filter((v) => v.vote_type === 'UP').length || 0;
   const hasVoted = spot.votes?.some((v) => v.member_name === currentMember && v.vote_type === 'UP');
   const commentsCount = spot.comments?.length || 0;
-
-  const getCategoryMeta = (cat: string) => {
-    switch (cat) {
-      case 'FOOD':
-        return { 
-          label: '美食饕客', 
-          badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 ring-amber-500/10', 
-          dotClass: 'bg-amber-500',
-          icon: Utensils 
-        };
-      case 'SHOPPING':
-        return { 
-          label: '精選購物', 
-          badgeClass: 'bg-pink-50 text-pink-700 border-pink-200/80 ring-pink-500/10', 
-          dotClass: 'bg-pink-500',
-          icon: ShoppingBag 
-        };
-      case 'TRANSPORT':
-        return { 
-          label: '交通轉運', 
-          badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 ring-indigo-500/10', 
-          dotClass: 'bg-indigo-500',
-          icon: Bus 
-        };
-      case 'ATTRACTION':
-      default:
-        return { 
-          label: '熱門景點', 
-          badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 ring-emerald-500/10', 
-          dotClass: 'bg-emerald-500',
-          icon: Camera 
-        };
-    }
-  };
 
   const meta = getCategoryMeta(spot.category);
   const CategoryIcon = meta.icon;
@@ -103,7 +93,12 @@ export function SpotCard({
   };
 
   return (
-    <div className="relative pl-6 sm:pl-8 group">
+    <div
+      ref={setNodeRef}
+      // dnd-kit 的位移套在外層；內層卡片保留自己的 hover / 選取 transform
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={`relative pl-6 sm:pl-8 group ${isDragging ? 'z-40 opacity-90' : showMoveMenu ? 'z-30' : ''}`}
+    >
       {/* 垂直時間軸連線 (Timeline Connector Line) */}
       <div className="absolute left-[11px] sm:left-[15px] top-6 bottom-0 w-0.5 bg-slate-200 group-last:hidden" />
 
@@ -125,11 +120,28 @@ export function SpotCard({
           isSelected 
             ? 'border-blue-500/80 shadow-lg shadow-blue-500/5 ring-2 ring-blue-500/15 translate-x-1 bg-gradient-to-br from-white to-blue-50/20' 
             : 'border-slate-200/80 shadow-xs hover:shadow-md hover:border-slate-300 hover:-translate-y-0.5'
-        } mb-4`}
+        } ${isDragging ? 'shadow-2xl ring-2 ring-blue-500/30' : ''} mb-4`}
       >
         {/* 頂部標籤與管理操作 */}
         <div className="flex items-center justify-between mb-2.5">
           <div className="flex items-center gap-2 flex-wrap">
+            {sortable && (
+              <button
+                type="button"
+                ref={setActivatorNodeRef}
+                {...dragAttributes}
+                {...dragListeners}
+                onClick={(e) => e.stopPropagation()}
+                // touch-none：拖把手時不觸發頁面捲動；拖卡片其他區域仍可正常捲動
+                className={`-ml-1.5 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 touch-none ${
+                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+                title="拖動調整順序"
+                aria-label={`拖動調整「${spot.title}」的順序`}
+              >
+                <GripVertical className="w-4 h-4" />
+              </button>
+            )}
             <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border ring-1 ${meta.badgeClass}`}>
               <CategoryIcon className="w-3.5 h-3.5" />
               {meta.label}
@@ -150,24 +162,44 @@ export function SpotCard({
             )}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canMove && (
+              <button
+                ref={moveButtonRef}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMoveMenu((open) => !open);
+                }}
+                aria-haspopup="menu"
+                aria-expanded={showMoveMenu}
+                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  showMoveMenu ? 'text-blue-600 bg-blue-100' : 'text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50'
+                }`}
+                title="移到其他天"
+                aria-label="移到其他天"
+              >
+                <CalendarArrowUp className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 onEditSpot(spot);
               }}
-              className="text-slate-300 hover:text-blue-600 p-1.5 rounded-xl transition-colors hover:bg-blue-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="編輯地點"
+              aria-label="編輯地點"
             >
               <Pencil className="w-4 h-4" />
             </button>
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                onDeleteSpot(spot.id);
+                setShowDeleteConfirm(true);
               }}
-              className="text-slate-300 hover:text-rose-500 p-1.5 rounded-xl transition-colors hover:bg-rose-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="刪除景點"
+              aria-label="刪除景點"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -362,6 +394,31 @@ export function SpotCard({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        tone="danger"
+        title={`刪除「${spot.title}」？`}
+        message="這個地點的投票與留言也會一併刪除，且無法復原。"
+        confirmLabel="刪除"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          onDeleteSpot(spot.id);
+        }}
+      />
+
+      {showMoveMenu && canMove && (
+        <MoveToDayMenu
+          days={moveTargets}
+          triggerRef={moveButtonRef}
+          onClose={() => setShowMoveMenu(false)}
+          onSelect={(dayId) => {
+            setShowMoveMenu(false);
+            onMoveSpot(spot.id, dayId);
+          }}
+        />
+      )}
     </div>
   );
 }

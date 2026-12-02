@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { Accommodation } from '@/types/travel';
+import { syncEndDate } from '@/lib/dates';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { 
   Building2, 
   Plus, 
@@ -148,6 +150,7 @@ function AccommodationCard({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const isAddressUrl = !!(acc.address && (acc.address.startsWith('http://') || acc.address.startsWith('https://')));
   const mapsSearchQuery = isAddressUrl ? acc.name : `${acc.name} ${acc.address || ''}`;
@@ -194,18 +197,20 @@ function AccommodationCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => onEdit(acc)}
-              className="text-slate-300 hover:text-blue-600 p-1.5 rounded-xl transition-colors hover:bg-blue-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="編輯住宿資訊"
+              aria-label="編輯住宿資訊"
             >
               <Pencil className="w-4 h-4" />
             </button>
             <button
-              onClick={() => onDelete(acc.id)}
-              className="text-slate-300 hover:text-rose-500 p-1.5 rounded-xl transition-colors hover:bg-rose-50 cursor-pointer"
+              onClick={() => setShowDeleteConfirm(true)}
+              className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="刪除住宿"
+              aria-label="刪除住宿"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -438,6 +443,19 @@ function AccommodationCard({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        tone="danger"
+        title={`刪除「${acc.name}」？`}
+        message="這筆住宿的留言也會一併刪除，且無法復原。"
+        confirmLabel="刪除"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          onDelete(acc.id);
+        }}
+      />
     </div>
   );
 }
@@ -606,7 +624,12 @@ export function AccommodationSection({
                     type="date"
                     required
                     value={checkIn}
-                    onChange={(e) => setCheckIn(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setCheckIn(value);
+                      // 第二個日期為空或較早時帶入同一天，讓它的日曆直接開在這個月
+                      setCheckOut((prev) => syncEndDate(value, prev));
+                    }}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
                   />
                 </div>
@@ -616,6 +639,7 @@ export function AccommodationSection({
                     type="date"
                     required
                     value={checkOut}
+                    min={checkIn || undefined}
                     onChange={(e) => setCheckOut(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
                   />

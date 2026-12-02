@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Flight } from '@/types/travel';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PlaneTakeoff, PlaneLanding, Plus, Trash2, Clock, MapPin, User, ArrowRight, Luggage, Building, Calendar, Pencil } from 'lucide-react';
 
 interface FlightSectionProps {
@@ -21,6 +22,7 @@ export function FlightSection({
 }: FlightSectionProps) {
   const [showModal, setShowModal] = useState(false);
   const [editingFlight, setEditingFlight] = useState<Flight | null>(null);
+  const [pendingDeleteFlight, setPendingDeleteFlight] = useState<Flight | null>(null);
 
   const [flightType, setFlightType] = useState<'DEPARTURE' | 'RETURN'>('DEPARTURE');
   const [memberName, setMemberName] = useState(currentMember || '');
@@ -140,18 +142,20 @@ export function FlightSection({
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => openEditModal(f)}
-                className="text-slate-300 hover:text-blue-600 p-1.5 rounded-xl transition-colors hover:bg-blue-50 cursor-pointer"
+                className="text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer"
                 title="編輯航班"
+                aria-label="編輯航班"
               >
                 <Pencil className="w-4 h-4" />
               </button>
               <button
-                onClick={() => onDeleteFlight(f.id)}
-                className="text-slate-300 hover:text-rose-500 p-1.5 rounded-xl transition-colors hover:bg-rose-50 cursor-pointer"
+                onClick={() => setPendingDeleteFlight(f)}
+                className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
                 title="刪除航班記錄"
+                aria-label="刪除航班記錄"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -391,7 +395,13 @@ export function FlightSection({
                   <input
                     type="datetime-local"
                     value={depTime}
-                    onChange={(e) => setDepTime(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setDepTime(value);
+                      // 抵達時間還沒填時帶入起飛時間，讓它的日曆直接開在同一個月。
+                      // 不套用「不得早於起飛」：跨時區（例如往東跨換日線）時，當地抵達時間可能早於起飛。
+                      setArrTime((prev) => prev || value);
+                    }}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
                   />
                 </div>
@@ -436,6 +446,25 @@ export function FlightSection({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!pendingDeleteFlight}
+        tone="danger"
+        title={
+          pendingDeleteFlight
+            ? `刪除${pendingDeleteFlight.member_name ? `「${pendingDeleteFlight.member_name}」的` : ''}${
+                pendingDeleteFlight.flight_type === 'DEPARTURE' ? '去程' : '回程'
+              }航班${pendingDeleteFlight.flight_number ? ` ${pendingDeleteFlight.flight_number}` : ''}？`
+            : ''
+        }
+        message="刪除後無法復原。"
+        confirmLabel="刪除"
+        onCancel={() => setPendingDeleteFlight(null)}
+        onConfirm={() => {
+          if (pendingDeleteFlight) onDeleteFlight(pendingDeleteFlight.id);
+          setPendingDeleteFlight(null);
+        }}
+      />
     </div>
   );
 }

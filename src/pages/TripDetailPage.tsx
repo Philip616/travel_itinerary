@@ -30,6 +30,18 @@ import {
   getDeviceId 
 } from '@/lib/storage';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
+import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
+import { moveSpotToDay, nextSortOrder, reorderSpots } from '@/lib/spotOrder';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { BottomNav, TabType } from '@/components/BottomNav';
 import { DaySelector } from '@/components/DaySelector';
 import { SpotCard } from '@/components/SpotCard';
@@ -83,6 +95,7 @@ function TripDetailInner({ slug }: { slug: string }) {
   const [currentTab, setCurrentTab] = useState<TabType>('itinerary');
   const [selectedDayId, setSelectedDayId] = useState<string>('');
   const [activeSpotId, setActiveSpotId] = useState<string>('');
+  const [moveNotice, setMoveNotice] = useState<{ dayId: string; spotId: string; message: string } | null>(null);
   const [currentMember, setCurrentMember] = useState<string>('');
   const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -181,6 +194,7 @@ function TripDetailInner({ slug }: { slug: string }) {
 
     // 即時協同訂閱 (WebSocket)
     if (supabase) {
+      let spotRefetchTimer: ReturnType<typeof setTimeout> | undefined;
       const channel = supabase
         .channel(`trip-realtime-${slug}`)
         // 監聽 trips 表：刪除事件
@@ -251,9 +265,13 @@ function TripDetailInner({ slug }: { slug: string }) {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'spot_items' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            // 拖動排序會一次更新多筆，合併成一次重抓，避免畫面先跳回半新半舊的順序
+            if (spotRefetchTimer) clearTimeout(spotRefetchTimer);
+            spotRefetchTimer = setTimeout(() => {
+              fetchFullTrip(slug).then((updated) => {
+                if (updated) setFullData(updated);
+              });
+            }, 300);
           }
         )
         .on(
@@ -296,6 +314,7 @@ function TripDetailInner({ slug }: { slug: string }) {
 
       return () => {
         window.removeEventListener('online', handleSyncOnReconnect);
+        if (spotRefetchTimer) clearTimeout(spotRefetchTimer);
         if (supabase) {
           supabase.removeChannel(channel);
         }
@@ -323,6 +342,19 @@ function TripDetailInner({ slug }: { slug: string }) {
       });
     }
   }, [user?.id]);
+
+  // 拖動排序：滑鼠／觸控需移動 4px 才開始拖，避免點把手就誤觸；鍵盤可用空白鍵 + 方向鍵
+  const dragSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  // 搬移成功提示 4 秒後自動消失
+  useEffect(() => {
+    if (!moveNotice) return;
+    const timer = setTimeout(() => setMoveNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [moveNotice]);
 
   // 更新快取並同步 state
   const updateData = (newData: FullTripData) => {
@@ -619,7 +651,7 @@ function TripDetailInner({ slug }: { slug: string }) {
       address: spotData.address,
       google_map_url: spotData.google_map_url,
       cost_estimate: spotData.cost_estimate,
-      sort_order: currentDaySpots.length,
+      sort_order: nextSortOrder(currentDaySpots),
       created_by: currentMember || '旅伴',
       created_at: new Date().toISOString(),
       votes: [],
@@ -647,6 +679,7 @@ function TripDetailInner({ slug }: { slug: string }) {
           address: newSpot.address,
           google_map_url: newSpot.google_map_url,
           cost_estimate: newSpot.cost_estimate,
+          sort_order: newSpot.sort_order,
           created_by: newSpot.created_by,
         }]);
       } catch (err) {
@@ -677,13 +710,73 @@ function TripDetailInner({ slug }: { slug: string }) {
         await supabase.from('spot_items').update({
           title: spotData.title,
           category: spotData.category,
-          time_slot: spotData.time_slot,
-          address: spotData.address,
+          // 選填欄位清空時要明確寫 null；undefined 會在序列化時被丟掉，雲端舊值就清不掉
+          time_slot: spotData.time_slot ?? null,
+          address: spotData.address ?? null,
           google_map_url: spotData.google_map_url,
-          cost_estimate: spotData.cost_estimate,
+          cost_estimate: spotData.cost_estimate ?? null,
         }).eq('id', spotId);
       } catch (err) {
         console.warn('雲端更新景點失敗:', err);
+      }
+    }
+  };
+
+  // 3-2. 單一地點搬到其他天（接在目標天最後）
+  const handleMoveSpot = async (spotId: string, targetDayId: string) => {
+    if (!fullData) return;
+    const result = moveSpotToDay(fullData.days, spotId, targetDayId);
+    if (!result) return;
+
+    const { movedSpot } = result;
+    const targetDay = result.days.find((d) => d.id === targetDayId);
+    updateData({ ...fullData, days: result.days });
+    if (activeSpotId === spotId) {
+      setActiveSpotId('');
+    }
+    setMoveNotice({
+      dayId: targetDayId,
+      spotId,
+      message: `「${movedSpot.title}」已移到 Day ${targetDay?.day_number ?? ''}`,
+    });
+
+    if (supabase) {
+      try {
+        const { error } = await supabase
+          .from('spot_items')
+          .update({ day_id: targetDayId, sort_order: movedSpot.sort_order })
+          .eq('id', spotId);
+        if (error) console.warn('雲端搬移景點失敗:', error);
+      } catch (err) {
+        console.warn('雲端搬移景點失敗:', err);
+      }
+    }
+  };
+
+  // 3-3. 同一天內拖動排序
+  const handleSpotDragEnd = async ({ active, over }: DragEndEvent) => {
+    if (!fullData || !over) return;
+    const activeId = String(active.id);
+    const day = fullData.days.find((d) => d.spots.some((s) => s.id === activeId));
+    if (!day) return;
+    const result = reorderSpots(day.spots, activeId, String(over.id));
+    if (!result) return;
+
+    updateData({
+      ...fullData,
+      days: fullData.days.map((d) => (d.id === day.id ? { ...d, spots: result.spots } : d)),
+    });
+
+    if (supabase) {
+      const client = supabase;
+      try {
+        const responses = await Promise.all(
+          result.changes.map((c) => client.from('spot_items').update({ sort_order: c.sort_order }).eq('id', c.id)),
+        );
+        const failed = responses.filter((r) => r.error);
+        if (failed.length > 0) console.warn('雲端更新景點排序失敗:', failed.map((r) => r.error));
+      } catch (err) {
+        console.warn('雲端更新景點排序失敗:', err);
       }
     }
   };
@@ -1090,6 +1183,9 @@ function TripDetailInner({ slug }: { slug: string }) {
   // 取得當前選取的日期與景點
   const currentDay = fullData.days.find((d) => d.id === selectedDayId) || fullData.days[0];
   const allSpotsForCurrentDay = currentDay?.spots || [];
+  const moveTargetDays = fullData.days.filter((d) => d.id !== currentDay?.id);
+  // 套用類別篩選時清單不完整，拖動結果對不回真正的順序，所以只在「全部地點」下可拖
+  const canReorderSpots = categoryFilter === 'ALL' && allSpotsForCurrentDay.length > 1;
 
   // 類別過濾
   const spotsForCurrentDay = categoryFilter === 'ALL'
@@ -1137,19 +1233,19 @@ function TripDetailInner({ slug }: { slug: string }) {
           <div className="absolute left-1/3 -bottom-24 w-72 h-72 bg-sky-400/15 rounded-full blur-2xl" />
         </div>
 
-        {/* 頂部最右上角使用者登入 / 選單（與首頁完全統一，避免與旅程操作按鈕混淆或被遮蔽） */}
-        <div className="absolute top-4 sm:top-6 right-4 sm:right-6 z-50">
-          <UserNav
-            variant="dark"
-            onViewMyTrips={() => navigate('/')}
-          />
-        </div>
-
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-7 relative z-10">
+          {/* 頂部最右上角使用者登入 / 選單（嚴格對齊 max-w-7xl 版心右上邊界，避免超寬螢幕飄移至視窗最邊緣） */}
+          <div className="absolute top-5 sm:top-6 right-4 sm:right-6 lg:right-8 z-50">
+            <UserNav
+              variant="dark"
+              onViewMyTrips={() => navigate('/')}
+            />
+          </div>
+
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
             <div className="space-y-3">
-              {/* 頂部微標籤組 (在手機版預留右側空間避免與 UserNav 重疊) */}
-              <div className="flex items-center gap-2 flex-wrap pr-32 sm:pr-0">
+              {/* 頂部微標籤組 (在手機版與桌面版均預留右側空間避免與 UserNav 重疊) */}
+              <div className="flex items-center gap-2 flex-wrap pr-36 sm:pr-40">
                 <button
                   onClick={() => navigate('/')}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-white/90 hover:text-white bg-white/15 hover:bg-white/25 backdrop-blur-md px-3 py-1.5 rounded-xl transition-all cursor-pointer shadow-2xs"
@@ -1423,10 +1519,7 @@ function TripDetailInner({ slug }: { slug: string }) {
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
                     {[
                       { key: 'ALL', label: '全部地點' },
-                      { key: 'ATTRACTION', label: '熱門景點' },
-                      { key: 'FOOD', label: '美食餐廳' },
-                      { key: 'SHOPPING', label: '購物採買' },
-                      { key: 'TRANSPORT', label: '交通移動' },
+                      ...CATEGORY_ORDER.map((key) => ({ key, label: CATEGORY_META[key].label })),
                     ].map((f) => (
                       <button
                         key={f.key}
@@ -1445,6 +1538,8 @@ function TripDetailInner({ slug }: { slug: string }) {
 
                 {/* 景點列表 (帶垂直時間軸連線) */}
                 {spotsForCurrentDay.length > 0 ? (
+                  <DndContext sensors={dragSensors} collisionDetection={closestCenter} onDragEnd={handleSpotDragEnd}>
+                  <SortableContext items={spotsForCurrentDay.map((s) => s.id)} strategy={verticalListSortingStrategy}>
                   <div className="pt-2">
                     {spotsForCurrentDay.map((spot, idx) => (
                       <SpotCard
@@ -1463,9 +1558,14 @@ function TripDetailInner({ slug }: { slug: string }) {
                           setShowAddSpotModal(true);
                         }}
                         onDeleteSpot={handleDeleteSpot}
+                        moveTargets={moveTargetDays}
+                        onMoveSpot={handleMoveSpot}
+                        sortable={canReorderSpots}
                       />
                     ))}
                   </div>
+                  </SortableContext>
+                  </DndContext>
                 ) : (
                   <div className="text-center py-16 bg-white/80 rounded-3xl border border-dashed border-slate-200 p-8 shadow-xs">
                     <div className="w-16 h-16 rounded-3xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-4 shadow-inner">
@@ -1813,6 +1913,26 @@ function TripDetailInner({ slug }: { slug: string }) {
         >
           <Plus className="w-7 h-7 stroke-[2.5]" />
         </button>
+      )}
+
+      {/* 地點搬移成功提示 */}
+      {moveNotice && (
+        <div
+          role="status"
+          className="fixed left-1/2 -translate-x-1/2 bottom-40 md:bottom-6 z-50 w-[calc(100%-2rem)] max-w-sm flex items-center gap-3 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200"
+        >
+          <span className="flex-1 truncate">{moveNotice.message}</span>
+          <button
+            onClick={() => {
+              setSelectedDayId(moveNotice.dayId);
+              setActiveSpotId(moveNotice.spotId);
+              setMoveNotice(null);
+            }}
+            className="shrink-0 text-blue-300 hover:text-blue-200 cursor-pointer"
+          >
+            前往查看
+          </button>
+        </div>
       )}
 
       {/* 各彈窗組件 */}
