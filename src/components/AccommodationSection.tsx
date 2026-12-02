@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Accommodation } from '@/types/travel';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { 
   Building2, 
   Plus, 
@@ -148,6 +149,7 @@ function AccommodationCard({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const isAddressUrl = !!(acc.address && (acc.address.startsWith('http://') || acc.address.startsWith('https://')));
   const mapsSearchQuery = isAddressUrl ? acc.name : `${acc.name} ${acc.address || ''}`;
@@ -204,7 +206,7 @@ function AccommodationCard({
               <Pencil className="w-4 h-4" />
             </button>
             <button
-              onClick={() => onDelete(acc.id)}
+              onClick={() => setShowDeleteConfirm(true)}
               className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="刪除住宿"
               aria-label="刪除住宿"
@@ -440,6 +442,19 @@ function AccommodationCard({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        tone="danger"
+        title={`刪除「${acc.name}」？`}
+        message="這筆住宿的留言也會一併刪除，且無法復原。"
+        confirmLabel="刪除"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          onDelete(acc.id);
+        }}
+      />
     </div>
   );
 }

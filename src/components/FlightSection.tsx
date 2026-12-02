@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Flight } from '@/types/travel';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PlaneTakeoff, PlaneLanding, Plus, Trash2, Clock, MapPin, User, ArrowRight, Luggage, Building, Calendar, Pencil } from 'lucide-react';
 
 interface FlightSectionProps {
@@ -21,6 +22,7 @@ export function FlightSection({
 }: FlightSectionProps) {
   const [showModal, setShowModal] = useState(false);
   const [editingFlight, setEditingFlight] = useState<Flight | null>(null);
+  const [pendingDeleteFlight, setPendingDeleteFlight] = useState<Flight | null>(null);
 
   const [flightType, setFlightType] = useState<'DEPARTURE' | 'RETURN'>('DEPARTURE');
   const [memberName, setMemberName] = useState(currentMember || '');
@@ -150,7 +152,7 @@ export function FlightSection({
                 <Pencil className="w-4 h-4" />
               </button>
               <button
-                onClick={() => onDeleteFlight(f.id)}
+                onClick={() => setPendingDeleteFlight(f)}
                 className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
                 title="刪除航班記錄"
                 aria-label="刪除航班記錄"
@@ -438,6 +440,25 @@ export function FlightSection({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!pendingDeleteFlight}
+        tone="danger"
+        title={
+          pendingDeleteFlight
+            ? `刪除${pendingDeleteFlight.member_name ? `「${pendingDeleteFlight.member_name}」的` : ''}${
+                pendingDeleteFlight.flight_type === 'DEPARTURE' ? '去程' : '回程'
+              }航班${pendingDeleteFlight.flight_number ? ` ${pendingDeleteFlight.flight_number}` : ''}？`
+            : ''
+        }
+        message="刪除後無法復原。"
+        confirmLabel="刪除"
+        onCancel={() => setPendingDeleteFlight(null)}
+        onConfirm={() => {
+          if (pendingDeleteFlight) onDeleteFlight(pendingDeleteFlight.id);
+          setPendingDeleteFlight(null);
+        }}
+      />
     </div>
   );
 }
