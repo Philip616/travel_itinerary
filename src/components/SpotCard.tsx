@@ -155,6 +155,7 @@ export function SpotCard({
             <button
               onClick={(e) => {
                 e.stopPropagation();
+                if (!window.confirm(`確定要刪除「${spot.title}」嗎？\n這個地點的投票與留言也會一併刪除，且無法復原。`)) return;
                 onDeleteSpot(spot.id);
               }}
               className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
