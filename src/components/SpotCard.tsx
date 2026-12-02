@@ -122,7 +122,7 @@ export function SpotCard({
             )}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 shrink-0">
             {canMove && (
               <button
                 ref={moveButtonRef}
@@ -132,10 +132,11 @@ export function SpotCard({
                 }}
                 aria-haspopup="menu"
                 aria-expanded={showMoveMenu}
-                className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
-                  showMoveMenu ? 'text-blue-600 bg-blue-50' : 'text-slate-300 hover:text-blue-600 hover:bg-blue-50'
+                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  showMoveMenu ? 'text-blue-600 bg-blue-100' : 'text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50'
                 }`}
                 title="移到其他天"
+                aria-label="移到其他天"
               >
                 <CalendarArrowUp className="w-4 h-4" />
               </button>
@@ -145,8 +146,9 @@ export function SpotCard({
                 e.stopPropagation();
                 onEditSpot(spot);
               }}
-              className="text-slate-300 hover:text-blue-600 p-1.5 rounded-xl transition-colors hover:bg-blue-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="編輯地點"
+              aria-label="編輯地點"
             >
               <Pencil className="w-4 h-4" />
             </button>
@@ -155,8 +157,9 @@ export function SpotCard({
                 e.stopPropagation();
                 onDeleteSpot(spot.id);
               }}
-              className="text-slate-300 hover:text-rose-500 p-1.5 rounded-xl transition-colors hover:bg-rose-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="刪除景點"
+              aria-label="刪除景點"
             >
               <Trash2 className="w-4 h-4" />
             </button>
