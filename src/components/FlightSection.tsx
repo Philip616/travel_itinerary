@@ -140,18 +140,20 @@ export function FlightSection({
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => openEditModal(f)}
-                className="text-slate-300 hover:text-blue-600 p-1.5 rounded-xl transition-colors hover:bg-blue-50 cursor-pointer"
+                className="text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer"
                 title="編輯航班"
+                aria-label="編輯航班"
               >
                 <Pencil className="w-4 h-4" />
               </button>
               <button
                 onClick={() => onDeleteFlight(f.id)}
-                className="text-slate-300 hover:text-rose-500 p-1.5 rounded-xl transition-colors hover:bg-rose-50 cursor-pointer"
+                className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
                 title="刪除航班記錄"
+                aria-label="刪除航班記錄"
               >
                 <Trash2 className="w-4 h-4" />
               </button>

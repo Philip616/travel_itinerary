@@ -194,18 +194,20 @@ function AccommodationCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => onEdit(acc)}
-              className="text-slate-300 hover:text-blue-600 p-1.5 rounded-xl transition-colors hover:bg-blue-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-blue-600 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="編輯住宿資訊"
+              aria-label="編輯住宿資訊"
             >
               <Pencil className="w-4 h-4" />
             </button>
             <button
               onClick={() => onDelete(acc.id)}
-              className="text-slate-300 hover:text-rose-500 p-1.5 rounded-xl transition-colors hover:bg-rose-50 cursor-pointer"
+              className="text-slate-500 bg-slate-100 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-xl transition-colors cursor-pointer"
               title="刪除住宿"
+              aria-label="刪除住宿"
             >
               <Trash2 className="w-4 h-4" />
             </button>
