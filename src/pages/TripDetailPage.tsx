@@ -31,7 +31,7 @@ import {
 } from '@/lib/storage';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
-import { nextSortOrder } from '@/lib/spotOrder';
+import { moveSpotToDay, nextSortOrder } from '@/lib/spotOrder';
 import { BottomNav, TabType } from '@/components/BottomNav';
 import { DaySelector } from '@/components/DaySelector';
 import { SpotCard } from '@/components/SpotCard';
@@ -85,6 +85,7 @@ function TripDetailInner({ slug }: { slug: string }) {
   const [currentTab, setCurrentTab] = useState<TabType>('itinerary');
   const [selectedDayId, setSelectedDayId] = useState<string>('');
   const [activeSpotId, setActiveSpotId] = useState<string>('');
+  const [moveNotice, setMoveNotice] = useState<{ dayId: string; spotId: string; message: string } | null>(null);
   const [currentMember, setCurrentMember] = useState<string>('');
   const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -325,6 +326,13 @@ function TripDetailInner({ slug }: { slug: string }) {
       });
     }
   }, [user?.id]);
+
+  // 搬移成功提示 4 秒後自動消失
+  useEffect(() => {
+    if (!moveNotice) return;
+    const timer = setTimeout(() => setMoveNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [moveNotice]);
 
   // 更新快取並同步 state
   const updateData = (newData: FullTripData) => {
@@ -688,6 +696,37 @@ function TripDetailInner({ slug }: { slug: string }) {
         }).eq('id', spotId);
       } catch (err) {
         console.warn('雲端更新景點失敗:', err);
+      }
+    }
+  };
+
+  // 3-2. 單一地點搬到其他天（接在目標天最後）
+  const handleMoveSpot = async (spotId: string, targetDayId: string) => {
+    if (!fullData) return;
+    const result = moveSpotToDay(fullData.days, spotId, targetDayId);
+    if (!result) return;
+
+    const { movedSpot } = result;
+    const targetDay = result.days.find((d) => d.id === targetDayId);
+    updateData({ ...fullData, days: result.days });
+    if (activeSpotId === spotId) {
+      setActiveSpotId('');
+    }
+    setMoveNotice({
+      dayId: targetDayId,
+      spotId,
+      message: `「${movedSpot.title}」已移到 Day ${targetDay?.day_number ?? ''}`,
+    });
+
+    if (supabase) {
+      try {
+        const { error } = await supabase
+          .from('spot_items')
+          .update({ day_id: targetDayId, sort_order: movedSpot.sort_order })
+          .eq('id', spotId);
+        if (error) console.warn('雲端搬移景點失敗:', error);
+      } catch (err) {
+        console.warn('雲端搬移景點失敗:', err);
       }
     }
   };
@@ -1094,6 +1133,7 @@ function TripDetailInner({ slug }: { slug: string }) {
   // 取得當前選取的日期與景點
   const currentDay = fullData.days.find((d) => d.id === selectedDayId) || fullData.days[0];
   const allSpotsForCurrentDay = currentDay?.spots || [];
+  const moveTargetDays = fullData.days.filter((d) => d.id !== currentDay?.id);
 
   // 類別過濾
   const spotsForCurrentDay = categoryFilter === 'ALL'
@@ -1464,6 +1504,8 @@ function TripDetailInner({ slug }: { slug: string }) {
                           setShowAddSpotModal(true);
                         }}
                         onDeleteSpot={handleDeleteSpot}
+                        moveTargets={moveTargetDays}
+                        onMoveSpot={handleMoveSpot}
                       />
                     ))}
                   </div>
@@ -1814,6 +1856,26 @@ function TripDetailInner({ slug }: { slug: string }) {
         >
           <Plus className="w-7 h-7 stroke-[2.5]" />
         </button>
+      )}
+
+      {/* 地點搬移成功提示 */}
+      {moveNotice && (
+        <div
+          role="status"
+          className="fixed left-1/2 -translate-x-1/2 bottom-40 md:bottom-6 z-50 w-[calc(100%-2rem)] max-w-sm flex items-center gap-3 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200"
+        >
+          <span className="flex-1 truncate">{moveNotice.message}</span>
+          <button
+            onClick={() => {
+              setSelectedDayId(moveNotice.dayId);
+              setActiveSpotId(moveNotice.spotId);
+              setMoveNotice(null);
+            }}
+            className="shrink-0 text-blue-300 hover:text-blue-200 cursor-pointer"
+          >
+            前往查看
+          </button>
+        </div>
       )}
 
       {/* 各彈窗組件 */}

@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { SpotItem } from '@/types/travel';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { getCategoryMeta } from '@/lib/categories';
+import { MoveToDayMenu, type MoveTargetDay } from '@/components/MoveToDayMenu';
 import { 
   MapPin, 
   ThumbsUp, 
@@ -14,7 +15,8 @@ import {
   ExternalLink,
   DollarSign,
   Compass,
-  Pencil
+  Pencil,
+  CalendarArrowUp
 } from 'lucide-react';
 
 interface SpotCardProps {
@@ -29,6 +31,9 @@ interface SpotCardProps {
   onDeleteComment?: (spotId: string, commentId: string) => void;
   onEditSpot: (spot: SpotItem) => void;
   onDeleteSpot: (spotId: string) => void;
+  /** 可搬過去的其他天；為空時不顯示「移到其他天」 */
+  moveTargets?: MoveTargetDay[];
+  onMoveSpot?: (spotId: string, targetDayId: string) => void;
 }
 
 export function SpotCard({
@@ -43,11 +48,16 @@ export function SpotCard({
   onDeleteComment,
   onEditSpot,
   onDeleteSpot,
+  moveTargets,
+  onMoveSpot,
 }: SpotCardProps) {
   const [showComments, setShowComments] = useState(false);
   const [newComment, setNewComment] = useState('');
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState('');
+  const [showMoveMenu, setShowMoveMenu] = useState(false);
+  const moveButtonRef = useRef<HTMLButtonElement>(null);
+  const canMove = !!onMoveSpot && !!moveTargets && moveTargets.length > 0;
 
   const votesCount = spot.votes?.filter((v) => v.vote_type === 'UP').length || 0;
   const hasVoted = spot.votes?.some((v) => v.member_name === currentMember && v.vote_type === 'UP');
@@ -65,7 +75,7 @@ export function SpotCard({
   };
 
   return (
-    <div className="relative pl-6 sm:pl-8 group">
+    <div className={`relative pl-6 sm:pl-8 group ${showMoveMenu ? 'z-30' : ''}`}>
       {/* 垂直時間軸連線 (Timeline Connector Line) */}
       <div className="absolute left-[11px] sm:left-[15px] top-6 bottom-0 w-0.5 bg-slate-200 group-last:hidden" />
 
@@ -113,6 +123,23 @@ export function SpotCard({
           </div>
 
           <div className="flex items-center gap-1">
+            {canMove && (
+              <button
+                ref={moveButtonRef}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMoveMenu((open) => !open);
+                }}
+                aria-haspopup="menu"
+                aria-expanded={showMoveMenu}
+                className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
+                  showMoveMenu ? 'text-blue-600 bg-blue-50' : 'text-slate-300 hover:text-blue-600 hover:bg-blue-50'
+                }`}
+                title="移到其他天"
+              >
+                <CalendarArrowUp className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -324,6 +351,18 @@ export function SpotCard({
           </div>
         )}
       </div>
+
+      {showMoveMenu && canMove && (
+        <MoveToDayMenu
+          days={moveTargets}
+          triggerRef={moveButtonRef}
+          onClose={() => setShowMoveMenu(false)}
+          onSelect={(dayId) => {
+            setShowMoveMenu(false);
+            onMoveSpot(spot.id, dayId);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -16,7 +16,7 @@
 ## Phase 2：排序與跨日搬移
 
 - [x] Task 4：`handleAddSpot` 寫入 `sort_order`；`fetchFullTrip` 加 `created_at` 次要排序 — XS
-- [ ] Task 5：`MoveToDayMenu` + SpotCard「移到其他天」+ `handleMoveSpot`（接在目標天最後） — M
+- [x] Task 5：`MoveToDayMenu` + SpotCard「移到其他天」+ `handleMoveSpot`（接在目標天最後） — M
 - [ ] Checkpoint：build + lint；兩個瀏覽器 realtime 同步；重新整理後位置正確
 
 ## Phase 3：拖動排序
