@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { SpotItem } from '@/types/travel';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { getCategoryMeta } from '@/lib/categories';
@@ -17,7 +19,8 @@ import {
   DollarSign,
   Compass,
   Pencil,
-  CalendarArrowUp
+  CalendarArrowUp,
+  GripVertical
 } from 'lucide-react';
 
 interface SpotCardProps {
@@ -35,6 +38,8 @@ interface SpotCardProps {
   /** 可搬過去的其他天；為空時不顯示「移到其他天」 */
   moveTargets?: MoveTargetDay[];
   onMoveSpot?: (spotId: string, targetDayId: string) => void;
+  /** 是否顯示拖動把手（需包在 DndContext + SortableContext 內） */
+  sortable?: boolean;
 }
 
 export function SpotCard({
@@ -51,6 +56,7 @@ export function SpotCard({
   onDeleteSpot,
   moveTargets,
   onMoveSpot,
+  sortable = false,
 }: SpotCardProps) {
   const [showComments, setShowComments] = useState(false);
   const [newComment, setNewComment] = useState('');
@@ -60,6 +66,16 @@ export function SpotCard({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const moveButtonRef = useRef<HTMLButtonElement>(null);
   const canMove = !!onMoveSpot && !!moveTargets && moveTargets.length > 0;
+
+  const {
+    attributes: dragAttributes,
+    listeners: dragListeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: spot.id, disabled: !sortable });
 
   const votesCount = spot.votes?.filter((v) => v.vote_type === 'UP').length || 0;
   const hasVoted = spot.votes?.some((v) => v.member_name === currentMember && v.vote_type === 'UP');
@@ -77,7 +93,12 @@ export function SpotCard({
   };
 
   return (
-    <div className={`relative pl-6 sm:pl-8 group ${showMoveMenu ? 'z-30' : ''}`}>
+    <div
+      ref={setNodeRef}
+      // dnd-kit 的位移套在外層；內層卡片保留自己的 hover / 選取 transform
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={`relative pl-6 sm:pl-8 group ${isDragging ? 'z-40 opacity-90' : showMoveMenu ? 'z-30' : ''}`}
+    >
       {/* 垂直時間軸連線 (Timeline Connector Line) */}
       <div className="absolute left-[11px] sm:left-[15px] top-6 bottom-0 w-0.5 bg-slate-200 group-last:hidden" />
 
@@ -99,11 +120,28 @@ export function SpotCard({
           isSelected 
             ? 'border-blue-500/80 shadow-lg shadow-blue-500/5 ring-2 ring-blue-500/15 translate-x-1 bg-gradient-to-br from-white to-blue-50/20' 
             : 'border-slate-200/80 shadow-xs hover:shadow-md hover:border-slate-300 hover:-translate-y-0.5'
-        } mb-4`}
+        } ${isDragging ? 'shadow-2xl ring-2 ring-blue-500/30' : ''} mb-4`}
       >
         {/* 頂部標籤與管理操作 */}
         <div className="flex items-center justify-between mb-2.5">
           <div className="flex items-center gap-2 flex-wrap">
+            {sortable && (
+              <button
+                type="button"
+                ref={setActivatorNodeRef}
+                {...dragAttributes}
+                {...dragListeners}
+                onClick={(e) => e.stopPropagation()}
+                // touch-none：拖把手時不觸發頁面捲動；拖卡片其他區域仍可正常捲動
+                className={`-ml-1.5 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 touch-none ${
+                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+                title="拖動調整順序"
+                aria-label={`拖動調整「${spot.title}」的順序`}
+              >
+                <GripVertical className="w-4 h-4" />
+              </button>
+            )}
             <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border ring-1 ${meta.badgeClass}`}>
               <CategoryIcon className="w-3.5 h-3.5" />
               {meta.label}

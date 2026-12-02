@@ -21,7 +21,7 @@
 
 ## Phase 3：拖動排序
 
-- [ ] Task 6：安裝 `@dnd-kit/core`、`@dnd-kit/sortable`、`@dnd-kit/utilities`；SpotCard 加拖動把手；`onDragEnd` 寫回 `sort_order`；篩選時停用 — M
+- [x] Task 6：安裝 `@dnd-kit/core`、`@dnd-kit/sortable`、`@dnd-kit/utilities`；SpotCard 加拖動把手；`onDragEnd` 寫回 `sort_order`；篩選時停用 — M
 - [ ] Checkpoint：桌機 + 手機拖動；兩個瀏覽器同步；重新整理後順序一致
 
 ## Phase 4：成對日期連動（獨立，可隨時做）

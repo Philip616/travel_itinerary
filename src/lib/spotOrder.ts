@@ -45,3 +45,31 @@ export function moveSpotToDay<D extends DayWithSpots>(
     }),
   };
 }
+
+/**
+ * 同一天內把 activeId 拖到 overId 的位置（不改動傳入的陣列）。
+ * 回傳重編為 0..n-1 的新清單，以及 sort_order 有變動、需要寫回雲端的地點。
+ * 放回原位或 id 不存在時回傳 null。
+ */
+export function reorderSpots(
+  spots: SpotItem[],
+  activeId: string,
+  overId: string,
+): { spots: SpotItem[]; changes: { id: string; sort_order: number }[] } | null {
+  const from = spots.findIndex((s) => s.id === activeId);
+  const to = spots.findIndex((s) => s.id === overId);
+  if (from === -1 || to === -1 || from === to) return null;
+
+  const moved = [...spots];
+  const [item] = moved.splice(from, 1);
+  moved.splice(to, 0, item);
+
+  const changes: { id: string; sort_order: number }[] = [];
+  const reordered = moved.map((spot, index) => {
+    if (spot.sort_order === index) return spot;
+    changes.push({ id: spot.id, sort_order: index });
+    return { ...spot, sort_order: index };
+  });
+
+  return { spots: reordered, changes };
+}

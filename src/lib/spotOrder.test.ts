@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { moveSpotToDay, nextSortOrder } from '@/lib/spotOrder';
+import { moveSpotToDay, nextSortOrder, reorderSpots } from '@/lib/spotOrder';
 import type { SpotItem } from '@/types/travel';
 
 test('空的一天從 0 開始', () => {
@@ -67,4 +67,49 @@ test('搬移：找不到地點、目標天不存在、或已在目標天時回�
   expect(moveSpotToDay(days(), 'zzz', 'd2')).toBeNull();
   expect(moveSpotToDay(days(), 'a', 'd9')).toBeNull();
   expect(moveSpotToDay(days(), 'a', 'd1')).toBeNull();
+});
+
+const ids = (spots: SpotItem[]) => spots.map((s) => s.id);
+
+test('排序：往後拖，排序值重編為 0..n-1，只回報有變動的', () => {
+  const spots = [spot('a', 'd1', 0), spot('b', 'd1', 1), spot('c', 'd1', 2), spot('d', 'd1', 3)];
+  const result = reorderSpots(spots, 'a', 'c');
+  expect(result).not.toBeNull();
+  if (!result) return;
+  expect(ids(result.spots)).toEqual(['b', 'c', 'a', 'd']);
+  expect(result.spots.map((s) => s.sort_order)).toEqual([0, 1, 2, 3]);
+  expect(result.changes).toEqual([
+    { id: 'b', sort_order: 0 },
+    { id: 'c', sort_order: 1 },
+    { id: 'a', sort_order: 2 },
+  ]);
+});
+
+test('排序：往前拖', () => {
+  const spots = [spot('a', 'd1', 0), spot('b', 'd1', 1), spot('c', 'd1', 2)];
+  expect(ids(reorderSpots(spots, 'c', 'a')?.spots ?? [])).toEqual(['c', 'a', 'b']);
+});
+
+test('排序：舊資料排序值全為 0 時，所有位置不對的都會寫回', () => {
+  const spots = [spot('a', 'd1', 0), spot('b', 'd1', 0), spot('c', 'd1', 0)];
+  const result = reorderSpots(spots, 'c', 'b');
+  expect(ids(result?.spots ?? [])).toEqual(['a', 'c', 'b']);
+  expect(result?.changes).toEqual([
+    { id: 'c', sort_order: 1 },
+    { id: 'b', sort_order: 2 },
+  ]);
+});
+
+test('排序：放回原位或 id 不存在時回傳 null', () => {
+  const spots = [spot('a', 'd1', 0), spot('b', 'd1', 1)];
+  expect(reorderSpots(spots, 'a', 'a')).toBeNull();
+  expect(reorderSpots(spots, 'a', 'zzz')).toBeNull();
+  expect(reorderSpots(spots, 'zzz', 'a')).toBeNull();
+});
+
+test('排序：不改動原本的陣列', () => {
+  const spots = [spot('a', 'd1', 0), spot('b', 'd1', 1)];
+  reorderSpots(spots, 'a', 'b');
+  expect(ids(spots)).toEqual(['a', 'b']);
+  expect(spots[0].sort_order).toBe(0);
 });
