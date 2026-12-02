@@ -395,7 +395,13 @@ export function FlightSection({
                   <input
                     type="datetime-local"
                     value={depTime}
-                    onChange={(e) => setDepTime(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setDepTime(value);
+                      // 抵達時間還沒填時帶入起飛時間，讓它的日曆直接開在同一個月。
+                      // 不套用「不得早於起飛」：跨時區（例如往東跨換日線）時，當地抵達時間可能早於起飛。
+                      setArrTime((prev) => prev || value);
+                    }}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
                   />
                 </div>

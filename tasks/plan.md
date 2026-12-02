@@ -248,7 +248,7 @@ categories.ts (CATEGORY_META)
 #### Task 7: 第二個日期跟著第一個日期的月份（航班、建立旅程、住宿）
 
 **Description:** 新增 `src/lib/dates.ts` 的 `syncEndDate(start, end)`：`end` 為空或早於 `start` 時回傳 `start`，否則回傳 `end`。三處表單的第一個日期 `onChange` 改為同時 `setEnd(syncEndDate(newStart, end))`，第二個欄位加 `min={start || undefined}`：
-- 航班：起飛時間 → 預計抵達時間（`FlightSection.tsx`）
+- 航班：起飛時間 → 預計抵達時間（`FlightSection.tsx`）。**實作時調整（2026-12-02）**：航班只在抵達為空時帶入、不加 `min`、不強制跟上，因為跨時區（往東跨換日線）時當地抵達時間可能早於起飛
 - 建立旅程：出發日期 → 回程日期（`HomePage.tsx`）
 - 住宿：入住日期 → 退房日期（`AccommodationSection.tsx`）
 

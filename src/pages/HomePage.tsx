@@ -9,6 +9,7 @@ import {
   getUserJoinedTrips 
 } from '@/lib/supabase';
 import { pruneInvalidTripCaches, getStoredNickname, setStoredNickname } from '@/lib/storage';
+import { syncEndDate } from '@/lib/dates';
 import { UserJoinedTrip } from '@/types/travel';
 import { useAuth } from '@/context/AuthContext';
 import { UserNav } from '@/components/UserNav';
@@ -279,7 +280,12 @@ export default function HomePage() {
                     type="date"
                     required
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setStartDate(value);
+                      // 第二個日期為空或較早時帶入同一天，讓它的日曆直接開在這個月
+                      setEndDate((prev) => syncEndDate(value, prev));
+                    }}
                     className="w-full p-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl text-slate-900 font-bold"
                   />
                 </div>
@@ -289,6 +295,7 @@ export default function HomePage() {
                     type="date"
                     required
                     value={endDate}
+                    min={startDate || undefined}
                     onChange={(e) => setEndDate(e.target.value)}
                     className="w-full p-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl text-slate-900 font-bold"
                   />

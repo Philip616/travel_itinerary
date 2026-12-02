@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Accommodation } from '@/types/travel';
+import { syncEndDate } from '@/lib/dates';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { 
   Building2, 
@@ -623,7 +624,12 @@ export function AccommodationSection({
                     type="date"
                     required
                     value={checkIn}
-                    onChange={(e) => setCheckIn(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setCheckIn(value);
+                      // 第二個日期為空或較早時帶入同一天，讓它的日曆直接開在這個月
+                      setCheckOut((prev) => syncEndDate(value, prev));
+                    }}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
                   />
                 </div>
@@ -633,6 +639,7 @@ export function AccommodationSection({
                     type="date"
                     required
                     value={checkOut}
+                    min={checkIn || undefined}
                     onChange={(e) => setCheckOut(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
                   />
