@@ -328,7 +328,7 @@ export default function HomePage() {
                   <label className="font-bold text-slate-800 text-xs">
                     主辦人防呆 PIN 碼 (4 位數字)
                   </label>
-                  <span className="text-[11px] text-slate-400">刪除或修改天數時使用</span>
+                  <span className="text-[11px] text-slate-400">刪除旅程或管理成員時使用</span>
                 </div>
                 <input
                   type="password"

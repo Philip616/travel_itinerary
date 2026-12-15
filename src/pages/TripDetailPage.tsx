@@ -17,9 +17,18 @@ import {
   registerTripMember,
   updateTripTitle,
   updateDayTheme,
+  applyTripDaysMutation,
   leaveTripMember,
   removeTripMember
 } from '@/lib/supabase';
+import {
+  appendTripDay,
+  reconcileTripDays,
+  removeTripDay,
+  type DayWithSpots,
+  type TripDaysMutation,
+} from '@/lib/tripDays';
+import { useHorizontalScroll } from '@/lib/useHorizontalScroll';
 import { 
   getStoredNickname, 
   getRoomNickname,
@@ -52,6 +61,8 @@ import { AccommodationSection } from '@/components/AccommodationSection';
 import { NicknameModal } from '@/components/NicknameModal';
 import { ShareModal } from '@/components/ShareModal';
 import { AdminPinModal } from '@/components/AdminPinModal';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EditTripDaysModal } from '@/components/EditTripDaysModal';
 import { UserNav } from '@/components/UserNav';
 import { useAuth } from '@/context/AuthContext';
 import { 
@@ -100,11 +111,19 @@ function TripDetailInner({ slug }: { slug: string }) {
   const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
-  // 標題與主題編輯狀態
+  // 標題、主題與天數編輯狀態
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [tempTitle, setTempTitle] = useState('');
   const [isEditingTheme, setIsEditingTheme] = useState(false);
   const [tempTheme, setTempTheme] = useState('');
+  const [showEditDaysModal, setShowEditDaysModal] = useState(false);
+  const [isUpdatingDays, setIsUpdatingDays] = useState(false);
+  const [dayToDelete, setDayToDelete] = useState<DayWithSpots | null>(null);
+  const {
+    containerRef: categoryScrollRef,
+    isDragging: isDraggingCategory,
+    handlers: categoryScrollHandlers,
+  } = useHorizontalScroll<HTMLDivElement>();
 
   // 彈窗狀態
   const [showNicknameModal, setShowNicknameModal] = useState(false);
@@ -195,6 +214,7 @@ function TripDetailInner({ slug }: { slug: string }) {
     // 即時協同訂閱 (WebSocket)
     if (supabase) {
       let spotRefetchTimer: ReturnType<typeof setTimeout> | undefined;
+      let daysRefetchTimer: ReturnType<typeof setTimeout> | undefined;
       const channel = supabase
         .channel(`trip-realtime-${slug}`)
         // 監聽 trips 表：刪除事件
@@ -209,24 +229,40 @@ function TripDetailInner({ slug }: { slug: string }) {
             }
           }
         )
-        // 監聽 trips 表：標題修改事件
+        // 監聽 trips 表：標題與起訖日期修改事件
         .on(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'trips' },
           (payload) => {
             if (payload.new && payload.new.id === fullDataRef.current?.trip.id) {
-              setFullData((prev) => prev ? { ...prev, trip: { ...prev.trip, title: payload.new.title } } : prev);
+              setFullData((prev) => {
+                if (!prev) return prev;
+                const updated: FullTripData = {
+                  ...prev,
+                  trip: {
+                    ...prev.trip,
+                    title: payload.new.title ?? prev.trip.title,
+                    start_date: payload.new.start_date ?? prev.trip.start_date,
+                    end_date: payload.new.end_date ?? prev.trip.end_date,
+                  },
+                };
+                setLocalTripCache(slug, updated);
+                return updated;
+              });
             }
           }
         )
-        // 監聽 itinerary_days 表：每日主題修改
+        // 監聽 itinerary_days 表：新增、刪除、重編天數與每日主題修改
         .on(
           'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'itinerary_days' },
+          { event: '*', schema: 'public', table: 'itinerary_days' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            if (daysRefetchTimer) clearTimeout(daysRefetchTimer);
+            daysRefetchTimer = setTimeout(() => {
+              fetchFullTrip(slug).then((updated) => {
+                if (updated) setFullData(updated);
+              });
+            }, 300);
           }
         )
         // 監聽 trip_members 表：退出或主辦人剔除
@@ -315,6 +351,7 @@ function TripDetailInner({ slug }: { slug: string }) {
       return () => {
         window.removeEventListener('online', handleSyncOnReconnect);
         if (spotRefetchTimer) clearTimeout(spotRefetchTimer);
+        if (daysRefetchTimer) clearTimeout(daysRefetchTimer);
         if (supabase) {
           supabase.removeChannel(channel);
         }
@@ -355,6 +392,17 @@ function TripDetailInner({ slug }: { slug: string }) {
     const timer = setTimeout(() => setMoveNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [moveNotice]);
+
+  // 若目前選取的天數因同步或刪除已不存在，安全切回最後一天
+  useEffect(() => {
+    if (!fullData || fullData.days.length === 0) return;
+    if (!fullData.days.some((d) => d.id === selectedDayId)) {
+      const fallbackDay = fullData.days[fullData.days.length - 1];
+      setSelectedDayId(fallbackDay.id);
+      setActiveSpotId(fallbackDay.spots[0]?.id || '');
+      setIsEditingTheme(false);
+    }
+  }, [fullData, selectedDayId]);
 
   // 更新快取並同步 state
   const updateData = (newData: FullTripData) => {
@@ -1114,6 +1162,115 @@ function TripDetailInner({ slug }: { slug: string }) {
     }
   };
 
+  // 9-1. 執行天數與日期變更（樂觀更新 + 雲端同步，失敗時從雲端重新拉取校正）
+  const executeDaysMutation = async (
+    mutation: TripDaysMutation,
+    options?: {
+      selectDayId?: string;
+      notice?: { dayId: string; spotId: string; message: string };
+    },
+  ) => {
+    if (!fullData) return;
+    const updatedTripData: FullTripData = {
+      ...fullData,
+      trip: {
+        ...fullData.trip,
+        start_date: mutation.startDate,
+        end_date: mutation.endDate,
+      },
+      days: mutation.days,
+    };
+
+    updateData(updatedTripData);
+    setIsEditingTheme(false);
+
+    if (options?.selectDayId) {
+      setSelectedDayId(options.selectDayId);
+      const nextDay = mutation.days.find((d) => d.id === options.selectDayId);
+      setActiveSpotId(nextDay?.spots[0]?.id || '');
+    } else if (!mutation.days.some((d) => d.id === selectedDayId)) {
+      const lastDay = mutation.days[mutation.days.length - 1];
+      setSelectedDayId(lastDay.id);
+      setActiveSpotId(lastDay.spots[0]?.id || '');
+    }
+
+    if (options?.notice) {
+      setMoveNotice(options.notice);
+    }
+
+    setIsUpdatingDays(true);
+    try {
+      const res = await applyTripDaysMutation(fullData.trip.id, slug, mutation);
+      if (!res.success) {
+        alert('更新行程天數失敗：' + (res.error || '未知錯誤'));
+        const latest = await fetchFullTrip(slug);
+        if (latest) setFullData(latest);
+      }
+    } finally {
+      setIsUpdatingDays(false);
+    }
+  };
+
+  // 9-2. 快速在最後面新增一天
+  const handleAddDay = async () => {
+    if (!fullData || isUpdatingDays) return;
+    const mutation = appendTripDay(fullData.trip.id, fullData.trip.start_date, fullData.days);
+    if (!mutation) return;
+    const newLastDay = mutation.days[mutation.days.length - 1];
+    await executeDaysMutation(mutation, { selectDayId: newLastDay.id });
+  };
+
+  // 9-3. 刪除單一天（若該天有景點先跳出確認視窗）
+  const performDeleteDay = async (day: DayWithSpots) => {
+    if (!fullData || fullData.days.length <= 1 || isUpdatingDays) return;
+    const sorted = [...fullData.days].sort((a, b) => a.day_number - b.day_number);
+    const deletedIndex = sorted.findIndex((d) => d.id === day.id);
+    const mutation = removeTripDay(fullData.trip.start_date, sorted, day.id);
+    if (!mutation) return;
+
+    const nextDay = mutation.days[Math.min(Math.max(0, deletedIndex), mutation.days.length - 1)];
+    const lastDay = mutation.days[mutation.days.length - 1];
+    const notice =
+      mutation.movedSpots.length > 0
+        ? {
+            dayId: lastDay.id,
+            spotId: mutation.movedSpots[0].id,
+            message: `已刪除 Day ${day.day_number}，${mutation.movedSpots.length} 個地點已移至 Day ${lastDay.day_number}`,
+          }
+        : undefined;
+
+    await executeDaysMutation(mutation, { selectDayId: nextDay.id, notice });
+  };
+
+  const handleRequestDeleteDay = (day: DayWithSpots) => {
+    if (!fullData || fullData.days.length <= 1 || isUpdatingDays) return;
+    if (day.spots.length > 0) {
+      setDayToDelete(day);
+      return;
+    }
+    void performDeleteDay(day);
+  };
+
+  // 9-4. 從「調整天數／日期」彈窗套用新的起訖日期
+  const handleReconcileTripDays = async (newStartDate: string, newEndDate: string) => {
+    if (!fullData || isUpdatingDays) return;
+    const mutation = reconcileTripDays(fullData.trip.id, newStartDate, newEndDate, fullData.days);
+    if (!mutation) return;
+
+    setShowEditDaysModal(false);
+    const lastDay = mutation.days[mutation.days.length - 1];
+    const notice =
+      mutation.movedSpots.length > 0
+        ? {
+            dayId: lastDay.id,
+            spotId: mutation.movedSpots[0].id,
+            message: `已調整為 ${mutation.days.length} 天，${mutation.movedSpots.length} 個地點已移至 Day ${lastDay.day_number}`,
+          }
+        : undefined;
+
+    await executeDaysMutation(mutation, { notice });
+  };
+
   // 10. 成員自行退出房間
   const handleLeaveTrip = async () => {
     if (!fullData) return;
@@ -1256,9 +1413,15 @@ function TripDetailInner({ slug }: { slug: string }) {
                 <span className="text-xs font-mono font-bold bg-white/20 backdrop-blur-md px-2.5 py-1 rounded-xl text-white">
                   房間代碼：{fullData.trip.slug}
                 </span>
-                <span className="text-xs font-bold bg-amber-400 text-amber-950 px-2.5 py-1 rounded-xl shadow-xs">
-                  共 {fullData.days.length} 天行程
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowEditDaysModal(true)}
+                  className="inline-flex items-center gap-1 text-xs font-bold bg-amber-400 hover:bg-amber-300 text-amber-950 px-2.5 py-1 rounded-xl shadow-xs transition-colors cursor-pointer"
+                  title="調整行程日期與天數"
+                >
+                  <span>共 {fullData.days.length} 天行程</span>
+                  <Edit3 className="w-3 h-3" />
+                </button>
                 {isOfflineMode && (
                   <span className="inline-flex items-center gap-1 text-[11px] bg-rose-500/90 text-white px-2.5 py-1 rounded-xl font-bold">
                     <WifiOff className="w-3.5 h-3.5" />
@@ -1313,7 +1476,15 @@ function TripDetailInner({ slug }: { slug: string }) {
               <div className="flex items-center gap-3 text-xs text-blue-100 font-medium flex-wrap">
                 <span className="inline-flex items-center gap-1.5">
                   <Calendar className="w-4 h-4 text-blue-200" />
-                  {fullData.trip.start_date} ~ {fullData.trip.end_date}
+                  <span>{fullData.trip.start_date} ~ {fullData.trip.end_date}</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowEditDaysModal(true)}
+                    className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer"
+                    title="修改出發／回程日期與天數"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                  </button>
                 </span>
                 <span>•</span>
                 <span className="inline-flex items-center gap-1.5">
@@ -1394,6 +1565,7 @@ function TripDetailInner({ slug }: { slug: string }) {
             selectedDayId={selectedDayId}
             onSelectDay={(id) => {
               setSelectedDayId(id);
+              setIsEditingTheme(false);
               const targetDay = fullData.days.find((d) => d.id === id);
               if (targetDay && targetDay.spots.length > 0) {
                 setActiveSpotId(targetDay.spots[0].id);
@@ -1401,6 +1573,9 @@ function TripDetailInner({ slug }: { slug: string }) {
                 setActiveSpotId('');
               }
             }}
+            onAddDay={handleAddDay}
+            onOpenEditDays={() => setShowEditDaysModal(true)}
+            isUpdating={isUpdatingDays}
           />
 
           {/* 主要雙欄內容容器 */}
@@ -1491,6 +1666,19 @@ function TripDetailInner({ slug }: { slug: string }) {
                       </div>
                     )}
                   </div>
+
+                  {!isEditingTheme && fullData.days.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRequestDeleteDay(currentDay)}
+                      disabled={isUpdatingDays}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+                      title="刪除此日（若有景點會自動移至最後一天）"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">刪除此日</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* 景點時間軸工具列 (含分類篩選晶片) */}
@@ -1516,7 +1704,13 @@ function TripDetailInner({ slug }: { slug: string }) {
                   </div>
 
                   {/* 類別篩選標籤 */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                  <div
+                    ref={categoryScrollRef}
+                    {...categoryScrollHandlers}
+                    className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 select-none ${
+                      isDraggingCategory ? 'cursor-grabbing' : 'cursor-grab'
+                    }`}
+                  >
                     {[
                       { key: 'ALL', label: '全部地點' },
                       ...CATEGORY_ORDER.map((key) => ({ key, label: CATEGORY_META[key].label })),
@@ -1730,6 +1924,28 @@ function TripDetailInner({ slug }: { slug: string }) {
               </div>
             </div>
 
+            {/* 行程日期與天數設定卡片 */}
+            <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
+                  <Calendar className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 tracking-tight">行程日期與天數調整</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    目前為 {fullData.trip.start_date} ~ {fullData.trip.end_date}（共 {fullData.days.length} 天），可隨時增減天數或平移出發日期
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditDaysModal(true)}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-black transition-all cursor-pointer shadow-xs shrink-0"
+              >
+                修改日期與天數
+              </button>
+            </div>
+
             {/* 協同成員名單卡片 */}
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/90 shadow-sm space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
@@ -1880,7 +2096,7 @@ function TripDetailInner({ slug }: { slug: string }) {
                 主辦人安全防呆管理專區
               </h3>
               <p className="text-xs text-slate-500 mb-5 leading-relaxed">
-                為防止群組好友誤觸刪除，清除整趟旅程或修改房間核心時間需要輸入建立時設定的 4 位數 PIN 碼。
+                為防止群組好友誤觸刪除，清除整趟旅程或強制移除成員需要輸入建立時設定的 4 位數 PIN 碼。
               </p>
               <button
                 onClick={triggerDeleteTrip}
@@ -1977,6 +2193,37 @@ function TripDetailInner({ slug }: { slug: string }) {
         onClose={() => setShowShareModal(false)}
         tripTitle={fullData.trip.title}
         slug={fullData.trip.slug}
+      />
+
+      <EditTripDaysModal
+        isOpen={showEditDaysModal}
+        startDate={fullData.trip.start_date}
+        endDate={fullData.trip.end_date}
+        days={fullData.days}
+        isSaving={isUpdatingDays}
+        onSave={handleReconcileTripDays}
+        onClose={() => setShowEditDaysModal(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={!!dayToDelete}
+        tone="danger"
+        title={dayToDelete ? `確定要刪除 Day ${dayToDelete.day_number} 嗎？` : ''}
+        message={
+          dayToDelete
+            ? `這一天共有 ${dayToDelete.spots.length} 個已排定景點，刪除後將自動依序移到新的最後一天（Day ${fullData.days.length - 1}）末尾，並保留所有投票與留言。`
+            : undefined
+        }
+        confirmLabel="確定刪除"
+        cancelLabel="取消"
+        onCancel={() => setDayToDelete(null)}
+        onConfirm={async () => {
+          const target = dayToDelete;
+          setDayToDelete(null);
+          if (target) {
+            await performDeleteDay(target);
+          }
+        }}
       />
 
       {pendingAdminAction && (
