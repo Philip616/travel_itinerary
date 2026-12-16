@@ -3,7 +3,91 @@
 import React, { useState } from 'react';
 import { Flight } from '@/types/travel';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import {
+  EMPTY_FLIGHT_DATE_TIME,
+  HOURS_24,
+  MINUTES_60,
+  formatFlightTime24h,
+  parseFlightDateTime,
+  toFlightDateTimeIso,
+  type FlightDateTimeParts,
+} from '@/lib/flightTime';
 import { PlaneTakeoff, PlaneLanding, Plus, Trash2, Clock, MapPin, User, ArrowRight, Luggage, Building, Calendar, Pencil } from 'lucide-react';
+
+interface FlightDateTimeInputProps {
+  label: string;
+  value: FlightDateTimeParts;
+  onChange: (next: FlightDateTimeParts) => void;
+}
+
+function FlightDateTimeInput({ label, value, onChange }: FlightDateTimeInputProps) {
+  const handleDateChange = (date: string) => {
+    if (!date) {
+      onChange(EMPTY_FLIGHT_DATE_TIME);
+      return;
+    }
+    onChange({ ...value, date });
+  };
+
+  const handleHourChange = (hour: string) => {
+    onChange({
+      ...value,
+      hour,
+      minute: hour ? value.minute || '00' : '',
+    });
+  };
+
+  const handleMinuteChange = (minute: string) => {
+    onChange({
+      ...value,
+      hour: minute ? value.hour || '00' : value.hour,
+      minute,
+    });
+  };
+
+  return (
+    <div>
+      <label className="font-bold text-slate-700 block mb-1">{label}</label>
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+        <input
+          type="date"
+          value={value.date}
+          onChange={(e) => handleDateChange(e.target.value)}
+          className="flex-1 min-w-[140px] p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
+        />
+        <div className="flex items-center gap-1 shrink-0">
+          <select
+            aria-label={`${label}（時）`}
+            value={value.hour}
+            onChange={(e) => handleHourChange(e.target.value)}
+            className="p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-mono tabular-nums font-bold"
+          >
+            <option value="">--</option>
+            {HOURS_24.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+          <span className="font-mono font-bold text-slate-400">:</span>
+          <select
+            aria-label={`${label}（分）`}
+            value={value.minute}
+            onChange={(e) => handleMinuteChange(e.target.value)}
+            className="p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-mono tabular-nums font-bold"
+          >
+            <option value="">--</option>
+            {MINUTES_60.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface FlightSectionProps {
   flights: Flight[];
@@ -29,8 +113,8 @@ export function FlightSection({
   const [flightNumber, setFlightNumber] = useState('');
   const [depAirport, setDepAirport] = useState('');
   const [arrAirport, setArrAirport] = useState('');
-  const [depTime, setDepTime] = useState('');
-  const [arrTime, setArrTime] = useState('');
+  const [depTime, setDepTime] = useState<FlightDateTimeParts>(EMPTY_FLIGHT_DATE_TIME);
+  const [arrTime, setArrTime] = useState<FlightDateTimeParts>(EMPTY_FLIGHT_DATE_TIME);
   const [terminal, setTerminal] = useState('');
   const [note, setNote] = useState('');
 
@@ -44,8 +128,8 @@ export function FlightSection({
     setFlightNumber('');
     setDepAirport('');
     setArrAirport('');
-    setDepTime('');
-    setArrTime('');
+    setDepTime(EMPTY_FLIGHT_DATE_TIME);
+    setArrTime(EMPTY_FLIGHT_DATE_TIME);
     setTerminal('');
     setNote('');
     setShowModal(true);
@@ -58,9 +142,8 @@ export function FlightSection({
     setFlightNumber(f.flight_number || '');
     setDepAirport(f.departure_airport || '');
     setArrAirport(f.arrival_airport || '');
-    // 轉換為 local datetime-local 格式 (YYYY-MM-DDTHH:mm)
-    setDepTime(f.departure_time ? f.departure_time.slice(0, 16) : '');
-    setArrTime(f.arrival_time ? f.arrival_time.slice(0, 16) : '');
+    setDepTime(parseFlightDateTime(f.departure_time));
+    setArrTime(parseFlightDateTime(f.arrival_time));
     setTerminal(f.terminal || '');
     setNote(f.note || '');
     setShowModal(true);
@@ -77,8 +160,8 @@ export function FlightSection({
         flight_number: flightNumber.trim() || undefined,
         departure_airport: depAirport.trim() || undefined,
         arrival_airport: arrAirport.trim() || undefined,
-        departure_time: depTime ? new Date(depTime).toISOString() : undefined,
-        arrival_time: arrTime ? new Date(arrTime).toISOString() : undefined,
+        departure_time: toFlightDateTimeIso(depTime),
+        arrival_time: toFlightDateTimeIso(arrTime),
         terminal: terminal.trim() || undefined,
         note: note.trim() || undefined,
       });
@@ -89,8 +172,8 @@ export function FlightSection({
         flight_number: flightNumber.trim() || undefined,
         departure_airport: depAirport.trim() || undefined,
         arrival_airport: arrAirport.trim() || undefined,
-        departure_time: depTime ? new Date(depTime).toISOString() : undefined,
-        arrival_time: arrTime ? new Date(arrTime).toISOString() : undefined,
+        departure_time: toFlightDateTimeIso(depTime),
+        arrival_time: toFlightDateTimeIso(arrTime),
         terminal: terminal.trim() || undefined,
         note: note.trim() || undefined,
       });
@@ -103,12 +186,8 @@ export function FlightSection({
     const depDateStr = f.departure_time 
       ? new Date(f.departure_time).toLocaleDateString([], { month: 'short', day: 'numeric', weekday: 'short' })
       : '';
-    const depTimeStr = f.departure_time 
-      ? new Date(f.departure_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : '--:--';
-    const arrTimeStr = f.arrival_time 
-      ? new Date(f.arrival_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : '--:--';
+    const depTimeStr = formatFlightTime24h(f.departure_time);
+    const arrTimeStr = formatFlightTime24h(f.arrival_time);
 
     const isDeparture = f.flight_type === 'DEPARTURE';
 
@@ -389,31 +468,24 @@ export function FlightSection({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">起飛時間</label>
-                  <input
-                    type="datetime-local"
-                    value={depTime}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setDepTime(value);
-                      // 抵達時間還沒填時帶入起飛時間，讓它的日曆直接開在同一個月。
-                      // 不套用「不得早於起飛」：跨時區（例如往東跨換日線）時，當地抵達時間可能早於起飛。
-                      setArrTime((prev) => prev || value);
-                    }}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">預計抵達時間</label>
-                  <input
-                    type="datetime-local"
-                    value={arrTime}
-                    onChange={(e) => setArrTime(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 font-medium"
-                  />
-                </div>
+              <div className="space-y-3">
+                <FlightDateTimeInput
+                  label="起飛時間"
+                  value={depTime}
+                  onChange={(next) => {
+                    setDepTime(next);
+                    // 抵達日期還沒填時帶入起飛日期，讓它的日曆直接開在同一個月。
+                    // 不套用「不得早於起飛」：跨時區（例如往東跨換日線）時，當地抵達時間可能早於起飛。
+                    if (next.date) {
+                      setArrTime((prev) => (prev.date ? prev : { ...prev, date: next.date }));
+                    }
+                  }}
+                />
+                <FlightDateTimeInput
+                  label="預計抵達時間"
+                  value={arrTime}
+                  onChange={setArrTime}
+                />
               </div>
 
               <div>
