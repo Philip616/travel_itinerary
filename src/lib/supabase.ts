@@ -18,6 +18,7 @@ import {
   setRoomNickname,
   getDeviceId
 } from './storage';
+import type { TripDaysMutation } from './tripDays';
 
 const supabaseUrl = import.meta.env.NEXT_PUBLIC_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -481,6 +482,95 @@ export async function updateTripTitle(
     } catch (err: any) {
       console.warn('雲端更新旅程標題失敗:', err);
       return { success: false, error: err?.message || '更新失敗' };
+    }
+  }
+
+  return { success: true, error: null };
+}
+
+// 同步更新旅程起訖日期與每日天數 (先更新景點歸屬，再刪除多餘天數以避免 ON DELETE CASCADE 誤刪景點)
+export async function applyTripDaysMutation(
+  tripId: string,
+  slug: string,
+  mutation: TripDaysMutation
+): Promise<{ success: boolean; error: string | null }> {
+  // 1. 本地快取同步
+  const localCache = getLocalTripCache(slug);
+  if (localCache) {
+    localCache.trip.start_date = mutation.startDate;
+    localCache.trip.end_date = mutation.endDate;
+    localCache.days = mutation.days;
+    setLocalTripCache(slug, localCache);
+  }
+
+  // 2. 雲端依序寫入（嚴格遵守先搬移景點 → 再刪除天數）
+  if (supabase) {
+    const client = supabase;
+    try {
+      if (mutation.movedSpots.length > 0) {
+        const moveResponses = await Promise.all(
+          mutation.movedSpots.map((spot) =>
+            client
+              .from('spot_items')
+              .update({ day_id: spot.day_id, sort_order: spot.sort_order })
+              .eq('id', spot.id)
+          )
+        );
+        const firstMoveErr = moveResponses.find((r) => r.error)?.error;
+        if (firstMoveErr) throw firstMoveErr;
+      }
+
+      if (mutation.deletedDayIds.length > 0) {
+        const { error: deleteErr } = await client
+          .from('itinerary_days')
+          .delete()
+          .in('id', mutation.deletedDayIds);
+        if (deleteErr) throw deleteErr;
+      }
+
+      if (mutation.updatedDays.length > 0) {
+        const updateResponses = await Promise.all(
+          mutation.updatedDays.map((day) =>
+            client
+              .from('itinerary_days')
+              .update({
+                day_number: day.day_number,
+                date: day.date,
+                theme: day.theme ?? '',
+              })
+              .eq('id', day.id)
+          )
+        );
+        const firstUpdateErr = updateResponses.find((r) => r.error)?.error;
+        if (firstUpdateErr) throw firstUpdateErr;
+      }
+
+      if (mutation.insertedDays.length > 0) {
+        const { error: insertErr } = await client
+          .from('itinerary_days')
+          .insert(
+            mutation.insertedDays.map((day) => ({
+              id: day.id,
+              trip_id: tripId,
+              day_number: day.day_number,
+              date: day.date,
+              theme: day.theme ?? '',
+            }))
+          );
+        if (insertErr) throw insertErr;
+      }
+
+      const { error: tripErr } = await client
+        .from('trips')
+        .update({
+          start_date: mutation.startDate,
+          end_date: mutation.endDate,
+        })
+        .eq('id', tripId);
+      if (tripErr) throw tripErr;
+    } catch (err: any) {
+      console.warn('雲端更新行程天數失敗:', err);
+      return { success: false, error: err?.message || '更新行程天數失敗' };
     }
   }
 
