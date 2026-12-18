@@ -1,4 +1,5 @@
-export type CategoryType = 'ATTRACTION' | 'FOOD' | 'SHOPPING' | 'TRANSPORT' | 'OTHER';
+export type BuiltInCategoryType = 'ATTRACTION' | 'FOOD' | 'SHOPPING' | 'TRANSPORT' | 'OTHER';
+export type CategoryType = BuiltInCategoryType | (string & {});
 
 export interface Trip {
   id: string;

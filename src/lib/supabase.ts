@@ -375,7 +375,7 @@ export async function fetchFullTrip(slug: string): Promise<FullTripData | null> 
     const [daysRes, membersRes, flightsRes, accsRes] = await Promise.all([
       supabase.from('itinerary_days').select('*').eq('trip_id', trip.id).order('day_number'),
       supabase.from('trip_members').select('*').eq('trip_id', trip.id),
-      supabase.from('flights').select('*').eq('trip_id', trip.id),
+      supabase.from('flights').select('*').eq('trip_id', trip.id).order('created_at', { ascending: true }),
       supabase.from('accommodations').select('*').eq('trip_id', trip.id)
     ]);
 
