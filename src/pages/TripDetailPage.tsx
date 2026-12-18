@@ -25,12 +25,20 @@ import {
   getRoomNickname,
   setRoomNickname,
   removeRoomNickname,
+  getRoomCustomCategories,
+  setRoomCustomCategories,
   setLocalTripCache, 
   removeLocalTripCache,
   getDeviceId 
 } from '@/lib/storage';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
-import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
+import {
+  CATEGORY_ORDER,
+  collectCustomCategories,
+  getCategoryMeta,
+  isBuiltInCategory,
+  resolveCategoryInput,
+} from '@/lib/categories';
 import { moveSpotToDay, nextSortOrder, reorderSpots } from '@/lib/spotOrder';
 import {
   buildFlightInsertPayload,
@@ -106,6 +114,9 @@ function TripDetailInner({ slug }: { slug: string }) {
   const [currentMember, setCurrentMember] = useState<string>('');
   const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [storedCustomCategories, setStoredCustomCategories] = useState<string[]>(() =>
+    getRoomCustomCategories(slug)
+  );
 
   // 標題與主題編輯狀態
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -181,6 +192,7 @@ function TripDetailInner({ slug }: { slug: string }) {
 
   // 初始化載入旅程資料並解析綁定暱稱
   useEffect(() => {
+    setStoredCustomCategories(getRoomCustomCategories(slug));
     async function loadData() {
       setLoading(true);
       const seq = fetchGuardRef.current.next();
@@ -416,6 +428,23 @@ function TripDetailInner({ slug }: { slug: string }) {
   const updateData = (newData: FullTripData) => {
     setFullData(newData);
     setLocalTripCache(slug, newData);
+  };
+
+  // 彙整此旅程的所有自訂類別（結合本機已新增與行程景點現有類別）
+  const customCategories = useMemo(() => {
+    const spotCats = fullData ? fullData.days.flatMap((d) => d.spots.map((s) => s.category)) : [];
+    return collectCustomCategories(spotCats, storedCustomCategories);
+  }, [fullData, storedCustomCategories]);
+
+  const handleAddCustomCategory = (rawCategory: string) => {
+    const resolved = resolveCategoryInput(rawCategory);
+    if (!resolved || isBuiltInCategory(resolved)) return;
+    setStoredCustomCategories((prev) => {
+      if (prev.includes(resolved)) return prev;
+      const next = [...prev, resolved];
+      setRoomCustomCategories(slug, next);
+      return next;
+    });
   };
 
   // 彙整房間所有協同成員與參與動態統計 (必須在所有條件返回前執行以符合 Hook 規範)
@@ -727,7 +756,7 @@ function TripDetailInner({ slug }: { slug: string }) {
 
     if (supabase) {
       try {
-        await supabase.from('spot_items').insert([{
+        const { error } = await supabase.from('spot_items').insert([{
           day_id: selectedDayId,
           title: newSpot.title,
           category: newSpot.category,
@@ -738,8 +767,11 @@ function TripDetailInner({ slug }: { slug: string }) {
           sort_order: newSpot.sort_order,
           created_by: newSpot.created_by,
         }]);
+        if (error) {
+          console.error('雲端新增景點失敗:', error);
+        }
       } catch (err) {
-        console.warn('雲端新增景點失敗:', err);
+        console.error('雲端新增景點失敗:', err);
       }
     }
   };
@@ -763,7 +795,7 @@ function TripDetailInner({ slug }: { slug: string }) {
 
     if (supabase) {
       try {
-        await supabase.from('spot_items').update({
+        const { error } = await supabase.from('spot_items').update({
           title: spotData.title,
           category: spotData.category,
           // 選填欄位清空時要明確寫 null；undefined 會在序列化時被丟掉，雲端舊值就清不掉
@@ -772,8 +804,11 @@ function TripDetailInner({ slug }: { slug: string }) {
           google_map_url: spotData.google_map_url,
           cost_estimate: spotData.cost_estimate ?? null,
         }).eq('id', spotId);
+        if (error) {
+          console.error('雲端更新景點失敗:', error);
+        }
       } catch (err) {
-        console.warn('雲端更新景點失敗:', err);
+        console.error('雲端更新景點失敗:', err);
       }
     }
   };
@@ -1622,7 +1657,8 @@ function TripDetailInner({ slug }: { slug: string }) {
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
                     {[
                       { key: 'ALL', label: '全部地點' },
-                      ...CATEGORY_ORDER.map((key) => ({ key, label: CATEGORY_META[key].label })),
+                      ...CATEGORY_ORDER.map((key) => ({ key, label: getCategoryMeta(key).label })),
+                      ...customCategories.map((key) => ({ key, label: getCategoryMeta(key).label })),
                     ].map((f) => (
                       <button
                         key={f.key}
@@ -2071,6 +2107,8 @@ function TripDetailInner({ slug }: { slug: string }) {
         dayId={selectedDayId}
         currentMember={currentMember}
         initialSpot={editingSpot}
+        customCategories={customCategories}
+        onAddCustomCategory={handleAddCustomCategory}
         onAddSpot={handleAddSpot}
         onUpdateSpot={handleEditSpot}
       />

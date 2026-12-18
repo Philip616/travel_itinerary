@@ -71,7 +71,7 @@ create table if not exists public.spot_items (
     day_id uuid references public.itinerary_days(id) on delete cascade not null,
     title text not null,
     time_slot text default '',
-    category text default 'ATTRACTION' check (category in ('ATTRACTION', 'FOOD', 'SHOPPING', 'TRANSPORT', 'OTHER')),
+    category text default 'ATTRACTION' not null,
     address text default '',
     google_map_url text default '',
     cost_estimate text default '',

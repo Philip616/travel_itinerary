@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { CategoryType, SpotItem } from '@/types/travel';
 import { X, Plus, MapPin, DollarSign, Pencil } from 'lucide-react';
 import { getGoogleMapsSearchUrl } from '@/lib/maps';
-import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
+import { CATEGORY_ORDER, getCategoryMeta, resolveCategoryInput } from '@/lib/categories';
 import { TimeRangePicker } from '@/components/TimeRangePicker';
 
 interface AddSpotModalProps {
@@ -13,6 +13,8 @@ interface AddSpotModalProps {
   dayId: string;
   currentMember: string;
   initialSpot?: SpotItem | null;
+  customCategories?: string[];
+  onAddCustomCategory?: (category: string) => void;
   onAddSpot?: (spot: Partial<SpotItem>) => void;
   onUpdateSpot?: (spotId: string, spot: Partial<SpotItem>) => void;
 }
@@ -23,11 +25,15 @@ export function AddSpotModal({
   dayId,
   currentMember,
   initialSpot,
+  customCategories = [],
+  onAddCustomCategory,
   onAddSpot,
   onUpdateSpot,
 }: AddSpotModalProps) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CategoryType>('ATTRACTION');
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
   const [timeSlot, setTimeSlot] = useState('');
   const [address, setAddress] = useState('');
   const [costEstimate, setCostEstimate] = useState('');
@@ -35,6 +41,8 @@ export function AddSpotModal({
   const isEditMode = !!initialSpot;
 
   useEffect(() => {
+    setIsAddingCategory(false);
+    setNewCategoryName('');
     if (initialSpot) {
       setTitle(initialSpot.title || '');
       setCategory(initialSpot.category || 'ATTRACTION');
@@ -51,6 +59,22 @@ export function AddSpotModal({
   }, [initialSpot, isOpen]);
 
   if (!isOpen) return null;
+
+  const allCategoryKeys: CategoryType[] = [...CATEGORY_ORDER, ...customCategories];
+  if (category && !allCategoryKeys.includes(category)) {
+    allCategoryKeys.push(category);
+  }
+
+  const handleConfirmNewCategory = () => {
+    const resolved = resolveCategoryInput(newCategoryName);
+    if (!resolved) return;
+    if (!CATEGORY_ORDER.includes(resolved as (typeof CATEGORY_ORDER)[number])) {
+      onAddCustomCategory?.(resolved);
+    }
+    setCategory(resolved);
+    setNewCategoryName('');
+    setIsAddingCategory(false);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,8 +157,8 @@ export function AddSpotModal({
           <div>
             <label className="block font-bold text-slate-700 mb-1.5">地點類別</label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {CATEGORY_ORDER.map((key) => {
-                const cat = CATEGORY_META[key];
+              {allCategoryKeys.map((key) => {
+                const cat = getCategoryMeta(key);
                 const Icon = cat.icon;
                 const isSelected = category === key;
                 return (
@@ -148,12 +172,62 @@ export function AddSpotModal({
                         : `bg-slate-50 text-slate-700 border-slate-200/80 ${cat.chipHoverClass}`
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{cat.label}</span>
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{cat.label}</span>
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => setIsAddingCategory((prev) => !prev)}
+                className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl font-bold border border-dashed border-slate-300 text-slate-600 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50/60 transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>新增類別</span>
+              </button>
             </div>
+
+            {isAddingCategory && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={20}
+                  autoFocus
+                  placeholder="輸入類別名稱（如：咖啡廳、溫泉）"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleConfirmNewCategory();
+                    } else if (e.key === 'Escape') {
+                      setIsAddingCategory(false);
+                      setNewCategoryName('');
+                    }
+                  }}
+                  className="flex-1 min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleConfirmNewCategory}
+                  disabled={!newCategoryName.trim()}
+                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors cursor-pointer shrink-0"
+                >
+                  加入
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingCategory(false);
+                    setNewCategoryName('');
+                  }}
+                  className="px-2.5 py-2 border border-slate-200 rounded-xl font-bold text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
+                >
+                  取消
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 預計時段 */}

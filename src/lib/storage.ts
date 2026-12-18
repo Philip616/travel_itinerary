@@ -4,6 +4,7 @@ const NICKNAME_KEY = 'travel_member_nickname';
 const DEVICE_ID_KEY = 'travel_device_id';
 const TRIP_CACHE_PREFIX = 'travel_trip_cache_';
 const ROOM_NICKNAME_PREFIX = 'travel_nickname_';
+const ROOM_CUSTOM_CATEGORIES_PREFIX = 'travel_custom_categories_';
 
 /**
  * 取得本機上次使用過的預設暱稱（僅作為新房間輸入時的預填建議，不代表已在該房間註冊）
@@ -90,6 +91,33 @@ export function setLocalTripCache(slug: string, data: FullTripData): void {
 }
 
 /**
+ * 讀取特定房間的自訂景點類別清單
+ */
+export function getRoomCustomCategories(slug: string): string[] {
+  if (typeof window === 'undefined' || !slug) return [];
+  try {
+    const raw = localStorage.getItem(`${ROOM_CUSTOM_CATEGORIES_PREFIX}${slug}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 儲存特定房間的自訂景點類別清單
+ */
+export function setRoomCustomCategories(slug: string, categories: string[]): void {
+  if (typeof window === 'undefined' || !slug) return;
+  try {
+    localStorage.setItem(`${ROOM_CUSTOM_CATEGORIES_PREFIX}${slug}`, JSON.stringify(categories));
+  } catch (err) {
+    console.error('Failed to save custom categories:', err);
+  }
+}
+
+/**
  * 移除本地旅程快取與房間暱稱關聯
  */
 export function removeLocalTripCache(slug: string): void {
@@ -97,6 +125,7 @@ export function removeLocalTripCache(slug: string): void {
   try {
     localStorage.removeItem(`${TRIP_CACHE_PREFIX}${slug}`);
     localStorage.removeItem(`${ROOM_NICKNAME_PREFIX}${slug}`);
+    localStorage.removeItem(`${ROOM_CUSTOM_CATEGORIES_PREFIX}${slug}`);
   } catch (err) {
     console.error('Failed to remove trip from local cache:', err);
   }
