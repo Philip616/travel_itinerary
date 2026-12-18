@@ -33,6 +33,13 @@ import { getGoogleMapsSearchUrl } from '@/lib/maps';
 import { CATEGORY_META, CATEGORY_ORDER } from '@/lib/categories';
 import { moveSpotToDay, nextSortOrder, reorderSpots } from '@/lib/spotOrder';
 import {
+  buildFlightInsertPayload,
+  buildFlightUpdatePayload,
+  createAsyncQueue,
+  createLatestFetchGuard,
+  generateUuid,
+} from '@/lib/flightSync';
+import {
   DndContext,
   closestCenter,
   KeyboardSensor,
@@ -120,11 +127,68 @@ function TripDetailInner({ slug }: { slug: string }) {
   const currentMemberRef = useRef<string>('');
   currentMemberRef.current = currentMember;
 
+  // 航班寫入佇列、最新拉取序號守衛與延後重抓旗標
+  const flightQueueRef = useRef(createAsyncQueue());
+  const fetchGuardRef = useRef(createLatestFetchGuard());
+  const needsRefetchAfterFlightOpsRef = useRef(false);
+  const refetchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // 以 functional updater 同步更新 state 與本地快取，避免多筆操作使用到陳舊閉包
+  const updateDataFunctional = (updater: (prev: FullTripData) => FullTripData) => {
+    setFullData((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      setLocalTripCache(slug, next);
+      return next;
+    });
+  };
+
+  // 安全重抓旅程資料：合併高頻廣播、丟棄舊請求、且不在航班寫入中途覆蓋本地樂觀狀態
+  const safeRefetchTrip = (options?: { immediate?: boolean; onNotFound?: () => void }) => {
+    const runFetch = async () => {
+      if (flightQueueRef.current.getPendingCount() > 0) {
+        needsRefetchAfterFlightOpsRef.current = true;
+        return;
+      }
+      const seq = fetchGuardRef.current.next();
+      const updated = await fetchFullTrip(slug);
+      if (!fetchGuardRef.current.isLatest(seq)) return;
+      if (flightQueueRef.current.getPendingCount() > 0) {
+        needsRefetchAfterFlightOpsRef.current = true;
+        return;
+      }
+      if (updated) {
+        setFullData(updated);
+      } else if (options?.onNotFound) {
+        options.onNotFound();
+      }
+    };
+
+    if (refetchTimerRef.current) {
+      clearTimeout(refetchTimerRef.current);
+      refetchTimerRef.current = undefined;
+    }
+
+    if (options?.immediate) {
+      void runFetch();
+    } else {
+      refetchTimerRef.current = setTimeout(() => {
+        refetchTimerRef.current = undefined;
+        void runFetch();
+      }, 250);
+    }
+  };
+
   // 初始化載入旅程資料並解析綁定暱稱
   useEffect(() => {
     async function loadData() {
       setLoading(true);
+      const seq = fetchGuardRef.current.next();
       const data = await fetchFullTrip(slug);
+      if (!fetchGuardRef.current.isLatest(seq)) {
+        setLoading(false);
+        return;
+      }
       if (data) {
         setFullData(data);
         if (data.days.length > 0) {
@@ -180,21 +244,19 @@ function TripDetailInner({ slug }: { slug: string }) {
 
     // 斷線重連或重新聚焦時主動全量對齊狀態
     const handleSyncOnReconnect = () => {
-      fetchFullTrip(slug).then((updated) => {
-        if (updated) {
-          setFullData(updated);
-        } else {
+      safeRefetchTrip({
+        immediate: true,
+        onNotFound: () => {
           // 若雲端回報 404（已刪除）
           alert('此旅程房間已被刪除或不存在，即將返回首頁。');
           navigate('/');
-        }
+        },
       });
     };
     window.addEventListener('online', handleSyncOnReconnect);
 
     // 即時協同訂閱 (WebSocket)
     if (supabase) {
-      let spotRefetchTimer: ReturnType<typeof setTimeout> | undefined;
       const channel = supabase
         .channel(`trip-realtime-${slug}`)
         // 監聽 trips 表：刪除事件
@@ -224,9 +286,7 @@ function TripDetailInner({ slug }: { slug: string }) {
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'itinerary_days' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            safeRefetchTrip();
           }
         )
         // 監聽 trip_members 表：退出或主辦人剔除
@@ -247,18 +307,14 @@ function TripDetailInner({ slug }: { slug: string }) {
               return;
             }
             // 若為他人被移除，重新拉取最新名單
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            safeRefetchTrip();
           }
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'trip_members' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            safeRefetchTrip();
           }
         )
         .on(
@@ -266,55 +322,51 @@ function TripDetailInner({ slug }: { slug: string }) {
           { event: '*', schema: 'public', table: 'spot_items' },
           () => {
             // 拖動排序會一次更新多筆，合併成一次重抓，避免畫面先跳回半新半舊的順序
-            if (spotRefetchTimer) clearTimeout(spotRefetchTimer);
-            spotRefetchTimer = setTimeout(() => {
-              fetchFullTrip(slug).then((updated) => {
-                if (updated) setFullData(updated);
-              });
-            }, 300);
+            safeRefetchTrip();
           }
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'flights' },
-          () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+          (payload) => {
+            const eventTripId =
+              (payload.new as { trip_id?: string } | null)?.trip_id ??
+              (payload.old as { trip_id?: string } | null)?.trip_id;
+            if (eventTripId && fullDataRef.current?.trip.id && eventTripId !== fullDataRef.current.trip.id) {
+              return;
+            }
+            safeRefetchTrip();
           }
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'accommodations' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            safeRefetchTrip();
           }
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'accommodation_comments' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            safeRefetchTrip();
           }
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'spot_comments' },
           () => {
-            fetchFullTrip(slug).then((updated) => {
-              if (updated) setFullData(updated);
-            });
+            safeRefetchTrip();
           }
         )
         .subscribe();
 
       return () => {
         window.removeEventListener('online', handleSyncOnReconnect);
-        if (spotRefetchTimer) clearTimeout(spotRefetchTimer);
+        if (refetchTimerRef.current) {
+          clearTimeout(refetchTimerRef.current);
+          refetchTimerRef.current = undefined;
+        }
         if (supabase) {
           supabase.removeChannel(channel);
         }
@@ -323,6 +375,10 @@ function TripDetailInner({ slug }: { slug: string }) {
 
     return () => {
       window.removeEventListener('online', handleSyncOnReconnect);
+      if (refetchTimerRef.current) {
+        clearTimeout(refetchTimerRef.current);
+        refetchTimerRef.current = undefined;
+      }
     };
   }, [slug]);
 
@@ -803,14 +859,22 @@ function TripDetailInner({ slug }: { slug: string }) {
     }
   };
 
-  // 5. 航班管理
+  // 5. 航班管理（使用真實 UUID 與串行佇列，避免新增後立即刪除／編輯或多人同步時互相覆蓋）
+  const flushDeferredFlightRefetch = () => {
+    if (flightQueueRef.current.getPendingCount() === 0 && needsRefetchAfterFlightOpsRef.current) {
+      needsRefetchAfterFlightOpsRef.current = false;
+      safeRefetchTrip({ immediate: true });
+    }
+  };
+
   const handleAddFlight = async (flightData: Partial<Flight>) => {
-    if (!fullData) return;
+    const tripId = fullDataRef.current?.trip.id;
+    if (!tripId) return;
 
     const newFlight: Flight = {
-      id: 'fl_' + Math.random().toString(36).substring(2, 9),
-      trip_id: fullData.trip.id,
-      member_name: flightData.member_name || currentMember || '旅伴',
+      id: generateUuid(),
+      trip_id: tripId,
+      member_name: flightData.member_name || currentMemberRef.current || '旅伴',
       flight_type: flightData.flight_type || 'DEPARTURE',
       flight_number: flightData.flight_number,
       departure_airport: flightData.departure_airport,
@@ -822,72 +886,111 @@ function TripDetailInner({ slug }: { slug: string }) {
       created_at: new Date().toISOString(),
     };
 
-    updateData({ ...fullData, flights: [...fullData.flights, newFlight] });
+    updateDataFunctional((prev) => ({
+      ...prev,
+      flights: [...prev.flights, newFlight],
+    }));
 
     if (supabase) {
+      const client = supabase;
       try {
-        await supabase.from('flights').insert([{
-          trip_id: fullData.trip.id,
-          member_name: newFlight.member_name,
-          flight_type: newFlight.flight_type,
-          flight_number: newFlight.flight_number,
-          departure_airport: newFlight.departure_airport,
-          arrival_airport: newFlight.arrival_airport,
-          departure_time: newFlight.departure_time,
-          arrival_time: newFlight.arrival_time,
-          terminal: newFlight.terminal,
-          note: newFlight.note,
-        }]);
+        await flightQueueRef.current.enqueue(async () => {
+          const { data, error } = await client
+            .from('flights')
+            .insert([buildFlightInsertPayload(tripId, newFlight)])
+            .select()
+            .single();
+
+          if (error) {
+            console.error('雲端新增航班失敗:', error);
+            needsRefetchAfterFlightOpsRef.current = true;
+            return;
+          }
+
+          if (data) {
+            updateDataFunctional((prev) => {
+              // 若該筆資料已在佇列執行期間被使用者刪除，不可因 insert 回應而復活
+              if (!prev.flights.some((f) => f.id === newFlight.id)) return prev;
+              return {
+                ...prev,
+                flights: prev.flights.map((f) => (f.id === newFlight.id ? (data as Flight) : f)),
+              };
+            });
+          }
+        });
       } catch (err) {
-        console.warn('雲端新增航班失敗:', err);
+        console.error('雲端新增航班失敗:', err);
+        needsRefetchAfterFlightOpsRef.current = true;
+      } finally {
+        flushDeferredFlightRefetch();
       }
     }
   };
 
   const handleUpdateFlight = async (flightId: string, flightData: Partial<Flight>) => {
-    if (!fullData) return;
+    if (!fullDataRef.current) return;
 
-    const updatedFlights = fullData.flights.map((f) => {
-      if (f.id !== flightId) return f;
-      return {
-        ...f,
-        ...flightData,
-      };
-    });
-
-    updateData({ ...fullData, flights: updatedFlights });
+    updateDataFunctional((prev) => ({
+      ...prev,
+      flights: prev.flights.map((f) => (f.id === flightId ? { ...f, ...flightData } : f)),
+    }));
 
     if (supabase) {
+      const client = supabase;
       try {
-        await supabase.from('flights').update({
-          member_name: flightData.member_name,
-          flight_type: flightData.flight_type,
-          flight_number: flightData.flight_number,
-          departure_airport: flightData.departure_airport,
-          arrival_airport: flightData.arrival_airport,
-          departure_time: flightData.departure_time,
-          arrival_time: flightData.arrival_time,
-          terminal: flightData.terminal,
-          note: flightData.note,
-        }).eq('id', flightId);
+        await flightQueueRef.current.enqueue(async () => {
+          const { data, error } = await client
+            .from('flights')
+            .update(buildFlightUpdatePayload(flightData))
+            .eq('id', flightId)
+            .select()
+            .single();
+
+          if (error) {
+            console.error('雲端更新航班失敗:', error);
+            needsRefetchAfterFlightOpsRef.current = true;
+            return;
+          }
+
+          if (data) {
+            updateDataFunctional((prev) => ({
+              ...prev,
+              flights: prev.flights.map((f) => (f.id === flightId ? (data as Flight) : f)),
+            }));
+          }
+        });
       } catch (err) {
-        console.warn('雲端更新航班失敗:', err);
+        console.error('雲端更新航班失敗:', err);
+        needsRefetchAfterFlightOpsRef.current = true;
+      } finally {
+        flushDeferredFlightRefetch();
       }
     }
   };
 
   const handleDeleteFlight = async (flightId: string) => {
-    if (!fullData) return;
-    updateData({
-      ...fullData,
-      flights: fullData.flights.filter((f) => f.id !== flightId),
-    });
+    if (!fullDataRef.current) return;
+
+    updateDataFunctional((prev) => ({
+      ...prev,
+      flights: prev.flights.filter((f) => f.id !== flightId),
+    }));
 
     if (supabase) {
+      const client = supabase;
       try {
-        await supabase.from('flights').delete().eq('id', flightId);
+        await flightQueueRef.current.enqueue(async () => {
+          const { error } = await client.from('flights').delete().eq('id', flightId);
+          if (error) {
+            console.error('雲端刪除航班失敗:', error);
+            needsRefetchAfterFlightOpsRef.current = true;
+          }
+        });
       } catch (err) {
-        console.warn('雲端刪除航班失敗:', err);
+        console.error('雲端刪除航班失敗:', err);
+        needsRefetchAfterFlightOpsRef.current = true;
+      } finally {
+        flushDeferredFlightRefetch();
       }
     }
   };
