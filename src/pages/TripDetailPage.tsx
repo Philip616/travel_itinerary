@@ -403,6 +403,13 @@ function TripDetailInner({ slug }: { slug: string }) {
             safeRefetchTrip();
           }
         )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'spot_votes' },
+          () => {
+            safeRefetchTrip();
+          }
+        )
         .subscribe();
 
       return () => {
@@ -620,54 +627,108 @@ function TripDetailInner({ slug }: { slug: string }) {
 
   // 1. 景點投票
   const handleVote = async (spotId: string) => {
-    if (!fullData) return;
-    const deviceId = getDeviceId();
-    const voter = currentMember || '旅伴';
+    const current = fullDataRef.current;
+    if (!current) return;
+    const voter = currentMemberRef.current || '旅伴';
 
-    const newDays = fullData.days.map((day) => {
-      const newSpots = day.spots.map((spot) => {
-        if (spot.id !== spotId) return spot;
-        const existingVoteIndex = spot.votes?.findIndex((v) => v.member_name === voter) ?? -1;
-        let newVotes = spot.votes ? [...spot.votes] : [];
+    const targetSpot = current.days.flatMap((d) => d.spots).find((s) => s.id === spotId);
+    if (!targetSpot) return;
 
-        if (existingVoteIndex >= 0) {
-          newVotes.splice(existingVoteIndex, 1);
-        } else {
-          newVotes.push({
-            id: 'temp_' + Math.random(),
-            spot_id: spotId,
-            member_name: voter,
-            vote_type: 'UP',
-            created_at: new Date().toISOString(),
-          });
-        }
-        return { ...spot, votes: newVotes };
-      });
-      return { ...day, spots: newSpots };
-    });
+    const alreadyVoted = targetSpot.votes?.some((v) => v.member_name === voter) ?? false;
+    const optimisticVoteId = generateUuid();
 
-    updateData({ ...fullData, days: newDays });
+    updateDataFunctional((prev) => ({
+      ...prev,
+      days: prev.days.map((day) => ({
+        ...day,
+        spots: day.spots.map((spot) => {
+          if (spot.id !== spotId) return spot;
+          const existingVotes = spot.votes ? [...spot.votes] : [];
+          if (alreadyVoted) {
+            return {
+              ...spot,
+              votes: existingVotes.filter((v) => v.member_name !== voter),
+            };
+          }
+          if (existingVotes.some((v) => v.member_name === voter)) {
+            return spot;
+          }
+          return {
+            ...spot,
+            votes: [
+              ...existingVotes,
+              {
+                id: optimisticVoteId,
+                spot_id: spotId,
+                member_name: voter,
+                vote_type: 'UP',
+                created_at: new Date().toISOString(),
+              },
+            ],
+          };
+        }),
+      })),
+    }));
 
     if (supabase) {
       try {
-        const { data: currentVotes } = await supabase
-          .from('spot_votes')
-          .select('id')
-          .eq('spot_id', spotId)
-          .eq('member_name', voter);
-
-        if (currentVotes && currentVotes.length > 0) {
-          await supabase.from('spot_votes').delete().eq('id', currentVotes[0].id);
+        if (alreadyVoted) {
+          const { error } = await supabase
+            .from('spot_votes')
+            .delete()
+            .eq('spot_id', spotId)
+            .eq('member_name', voter);
+          if (error) {
+            console.error('雲端投票同步失敗:', error);
+            safeRefetchTrip({ immediate: true });
+          }
         } else {
-          await supabase.from('spot_votes').insert([{
-            spot_id: spotId,
-            member_name: voter,
-            device_id: deviceId,
-            vote_type: 'UP',
-          }]);
+          const { data, error } = await supabase
+            .from('spot_votes')
+            .upsert(
+              [
+                {
+                  id: optimisticVoteId,
+                  spot_id: spotId,
+                  member_name: voter,
+                  vote_type: 'UP',
+                },
+              ],
+              { onConflict: 'spot_id,member_name' }
+            )
+            .select()
+            .single();
+
+          if (error) {
+            console.error('雲端投票同步失敗:', error);
+            safeRefetchTrip({ immediate: true });
+            return;
+          }
+
+          if (data) {
+            updateDataFunctional((prev) => ({
+              ...prev,
+              days: prev.days.map((day) => ({
+                ...day,
+                spots: day.spots.map((spot) => {
+                  if (spot.id !== spotId) return spot;
+                  const votes = spot.votes || [];
+                  const hasVote = votes.some((v) => v.id === optimisticVoteId || v.member_name === voter);
+                  if (!hasVote) return spot;
+                  return {
+                    ...spot,
+                    votes: votes.map((v) =>
+                      v.id === optimisticVoteId || v.member_name === voter ? (data as typeof v) : v
+                    ),
+                  };
+                }),
+              })),
+            }));
+          }
         }
       } catch (err) {
-        console.warn('雲端投票同步失敗:', err);
+        console.error('雲端投票同步失敗:', err);
+        safeRefetchTrip({ immediate: true });
       }
     }
   };
@@ -771,7 +832,7 @@ function TripDetailInner({ slug }: { slug: string }) {
 
     const currentDaySpots = fullData.days.find((d) => d.id === selectedDayId)?.spots || [];
     const newSpot: SpotItem = {
-      id: 'sp_' + Math.random().toString(36).substring(2, 9),
+      id: generateUuid(),
       day_id: selectedDayId,
       title: spotData.title || '新景點',
       category: spotData.category || 'ATTRACTION',
@@ -800,6 +861,7 @@ function TripDetailInner({ slug }: { slug: string }) {
     if (supabase) {
       try {
         const { error } = await supabase.from('spot_items').insert([{
+          id: newSpot.id,
           day_id: selectedDayId,
           title: newSpot.title,
           category: newSpot.category,
